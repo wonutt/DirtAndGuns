@@ -18,9 +18,21 @@
     let pending = null;
     let screen = null;
     let busy = false;
+    const progress = document.getElementById("coop-progress");
+    const progressText = document.getElementById("coop-progress-text");
+    const exitButton = document.getElementById("coop-return");
+    let progressTimer;
+    function report(message, state = "") {
+        clearTimeout(progressTimer);
+        progressText.textContent = message;
+        progress.hidden = !message;
+        exitButton.hidden = state === "ready" || !message;
+        if (state === "ready") progressTimer = setTimeout(() => { progress.hidden = true; }, 2200);
+    }
+    exitButton.addEventListener("click", () => { window.location.replace("./"); });
     const lan = new LanRooms({
         role: () => role, open: () => gate.checked, busy: () => busy, entered: () => !!screen,
-        connected: () => [...connections.keys()], makePeer, wire, gathering, update, work
+        connected: () => [...connections.keys()], makePeer, wire, gathering, update, work, launch
     });
 
     function update() {
@@ -40,7 +52,7 @@
         document.getElementById("coop-joinable").hidden = role !== "host";
         gate.disabled = busy;
         invite.disabled = !gate.checked || busy || !!pending || connections.size >= 3;
-        const people = [window.dgProfile.read()?.name, ...[...connections.values()].map(peer => peer.name || "Connecting…")];
+        const people = [window.dgProfile.playerName(), ...[...connections.values()].map(peer => peer.name || "Connecting…")];
         players.replaceChildren(...people.filter(Boolean).map(name => {
             const item = document.createElement("li");
             item.textContent = name;
@@ -48,14 +60,14 @@
         }));
         connect.disabled = busy || (role === "host" ? !pending : !!pending);
         connect.textContent = role === "host" ? "Accept reply" : "Generate reply";
-        start.hidden = role !== "host" || !!screen || (directory && !lan.room);
+        start.hidden = role !== "host" || !!screen || directory;
         document.getElementById("coop-back").textContent = screen ? "Close panel" : "Back";
         code.hidden = !code.value;
         if (directory) {
             status.textContent = lan.error || (busy ? "Preparing connection…" : role === "host"
-                ? (lan.room ? `${connections.size + 1}/4 players. ${gate.checked ? "Room is open." : "New joins are closed."}`
+                ? (lan.room ? `${lan.room.name} · ${connections.size + 1}/${lan.room.slots} players. ${gate.checked ? "Room is open." : "New joins are closed."}`
                     : "Name your room and choose whether it needs a password.")
-                : (lan.guest ? "Connecting to the host…" : (lan.rooms.length ? "Choose a room." : "No rooms are open yet.")));
+                : (lan.guest ? `Connecting to ${lan.guest.name}…` : (lan.rooms.length ? "Choose a room." : "No rooms are open yet.")));
             return;
         }
         status.textContent = busy ? "Preparing connection…" : role === "host"
@@ -77,6 +89,8 @@
 
     window.dgCoop = {
         role: () => role,
+        report,
+        slots: () => lan.room?.slots || 4,
         read: () => JSON.stringify(inbox.splice(0, 64)),
         setName(id, name) {
             const peer = connections.get(id);
@@ -93,11 +107,16 @@
 
     function launch() {
         if (screen) return;
+        const server = lan.room?.name;
+        const host = [...connections.values()][0]?.name;
+        report(role === "host" ? (server ? `Starting ${server}…` : "Starting the hosted mine…")
+            : (server ? `Connected to ${server}. Loading the mine…`
+                : host ? `Connected to ${host}. Loading the mine…` : "Connected. Loading the mine…"));
         document.getElementById("menu").hidden = true;
         screen = document.createElement("iframe");
         screen.title = "Dirt&Guns co-op";
         screen.allow = "autoplay; fullscreen";
-        screen.src = "play.html?coop=" + role;
+        screen.src = "play.html?v=3&coop=" + role;
         document.body.append(screen);
         lobby.hidden = true;
         update();
@@ -120,7 +139,10 @@
             connection.pc.close();
             update();
             if (lan.available && role === "host") void lan.poll();
-            if (role === "guest") status.textContent = "The host disconnected.";
+            if (role === "guest") {
+                status.textContent = "The host disconnected.";
+                report("The host disconnected.", "error");
+            }
         };
         channel.onmessage = ({data}) => {
             if (typeof data !== "string" || data.length > chunkSize + 1
@@ -222,6 +244,7 @@
             if (pending?.id !== reply.id) throw Error("That reply doesn't match this invite.");
             await pending.pc.setRemoteDescription({type: reply.type, sdp: reply.sdp});
             code.value = "";
+            launch();
         } else {
             const offer = decode(incoming.value, "offer");
             const connection = makePeer(offer.id);
@@ -263,7 +286,14 @@
         busy = false;
         update();
         if (lan.available) {
-            if (next === "host") document.getElementById("room-name").focus();
+            if (next === "host") {
+                const name = window.dgProfile.read().name;
+                document.getElementById("room-host-name").textContent = window.dgProfile.playerName();
+                const field = document.getElementById("room-name");
+                field.value = `${name}'s mine`;
+                field.focus();
+                field.select();
+            }
         } else {
             (next === "host" ? invite : incoming).focus();
         }

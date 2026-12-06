@@ -61,9 +61,11 @@ class LanRooms {
             const row = document.createElement("li");
             const button = document.createElement("button");
             button.type = "button";
-            button.textContent = `${room.name} · ${room.host} · ${room.players}/4` +
-                (room.locked ? " · Password" : "") + (!room.open ? " · Closed" : "");
-            button.disabled = !room.open || room.reserved >= 3;
+            const slots = room.slots || 4;
+            const full = room.reserved >= slots - 1;
+            button.textContent = `${room.name} · Host ${room.host} · ${room.players}/${slots}` +
+                (full ? " · Full" : !room.open ? " · Closed" : room.locked ? " · Password" : "");
+            button.disabled = !room.open || full;
             button.setAttribute("aria-pressed", String(room.id === this.selected?.id));
             button.addEventListener("click", () => {
                 this.selected = room;
@@ -72,6 +74,7 @@ class LanRooms {
                     for (const entry of list.querySelectorAll("button")) {
                         entry.setAttribute("aria-pressed", String(entry === button));
                     }
+                    document.getElementById("room-join-name").textContent = room.name;
                     document.getElementById("room-join-form").hidden = false;
                     document.getElementById("join-password").value = "";
                     document.getElementById("join-password").focus();
@@ -90,9 +93,11 @@ class LanRooms {
             const password = document.getElementById("room-password");
             this.room = await this.api("", "POST", {
                 name: document.getElementById("room-name").value, password: password.value,
-                host: window.dgProfile.read().name, open: this.transport.open()
+                host: window.dgProfile.read().name, open: this.transport.open(),
+                slots: Number(document.getElementById("room-slots").value)
             });
             password.value = "";
+            this.transport.launch();
         });
     }
 
@@ -104,7 +109,7 @@ class LanRooms {
                 name: window.dgProfile.read().name, password: this.selected.locked ? password.value : ""
             });
             password.value = "";
-            this.room = {id: this.selected.id};
+            this.room = this.selected;
             const peer = this.transport.makePeer(admission.id);
             peer.token = admission.token;
             peer.name = admission.host;

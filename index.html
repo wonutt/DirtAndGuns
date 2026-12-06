@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#19100b">
     <title>Dirt&amp;Guns</title>
     <link rel="icon" href="favicon.png">
-    <script src="player-profile.js"></script>
+    <script src="player-profile.js?v=3"></script>
     <style>
         :root { color-scheme: dark; font-family: system-ui, sans-serif; }
         body {
@@ -91,6 +91,16 @@
         #room-list button[aria-pressed="true"] { outline: 2px solid #fff0d4; outline-offset: -4px; }
         #coop ul { margin: 0; padding-left: 1.4rem; }
         #coop input { width: auto; }
+        #coop-progress {
+            position: fixed; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 5;
+            display: flex; align-items: center; gap: .7rem; max-width: calc(100vw - 2rem);
+            border: 1px solid #b87846; border-radius: .5rem; padding: .7rem 1rem; background: #21140ef5;
+        }
+        #coop-progress button { min-width: 0; padding: .45rem .65rem; font-size: .85rem; }
+        #room-setup select, #profile-picker {
+            padding: .45rem; border: 1px solid #b87846; border-radius: .35rem; background: #211009;
+        }
+        #profile-choices { display: grid; gap: .45rem; justify-items: center; }
         #coop textarea { min-height: 3rem; padding: .4rem; resize: vertical; }
         #coop-show { display: none; position: fixed; bottom: .7rem; left: .7rem; z-index: 3; }
         body:has(iframe) #coop-show { display: block; }
@@ -101,6 +111,10 @@
     <main id="menu">
         <h1>Dirt&amp;Guns</h1>
         <form id="profile">
+            <div id="profile-choices" hidden>
+                <label for="profile-picker">Profile</label>
+                <select id="profile-picker"></select>
+            </div>
             <label for="player-name">Player name</label>
             <input id="player-name" type="text" maxlength="20" autocomplete="nickname" required>
             <button id="play" value="solo" type="submit">Play</button>
@@ -113,26 +127,38 @@
         <p>WASD to move. Mouse to look. Click to dig.</p>
     </main>
     <button id="coop-show" type="button">Co-op room</button>
+    <aside id="coop-progress" hidden>
+        <p id="coop-progress-text" role="status"></p>
+        <button id="coop-return" type="button" hidden>Back to menu</button>
+    </aside>
     <section id="coop" hidden aria-labelledby="coop-title">
         <h2 id="coop-title">Wi-Fi co-op</h2>
         <p id="coop-status" role="status"></p>
         <div id="room-setup" hidden>
             <label for="room-name">Room name</label>
             <input id="room-name" type="text" maxlength="32">
+            <p>Host <strong id="room-host-name"></strong></p>
+            <label for="room-slots">Player slots (including you)</label>
+            <select id="room-slots">
+                <option>2</option>
+                <option>3</option>
+                <option selected>4</option>
+            </select>
             <label for="room-password">Password (optional)</label>
             <input id="room-password" type="password" maxlength="64" autocomplete="new-password">
-            <button id="room-create" type="button">Open room</button>
+            <button id="room-create" type="button">Start hosting</button>
         </div>
         <div id="room-browser" hidden>
             <h3>Rooms on this Wi-Fi server</h3>
             <ul id="room-list" aria-label="Available rooms"></ul>
             <div id="room-join-form" hidden>
+                <p id="room-join-name"></p>
                 <label for="join-password">Room password</label>
                 <input id="join-password" type="password" maxlength="64" autocomplete="off">
                 <button id="room-join" type="button">Join room</button>
             </div>
         </div>
-        <p id="coop-manual-hint">Use invite codes here, or open the Wi-Fi server address on each device for the live room list.</p>
+        <p id="coop-manual-hint">Open the host’s Wi-Fi game address on each device to browse rooms. This page can also connect using invite codes.</p>
         <label id="coop-joinable"><input id="coop-open" type="checkbox" checked> Allow new players</label>
         <ul id="coop-players" aria-label="Players in this room"></ul>
         <button id="coop-invite" type="button">Make invite</button>
@@ -149,13 +175,14 @@
         const play = document.getElementById("play");
         const form = document.getElementById("profile");
         const nameInput = document.getElementById("player-name");
+        const picker = document.getElementById("profile-picker");
         const error = document.getElementById("profile-error");
 
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             if (!window.dgProfile.normalize(nameInput.value)) {
                 error.textContent = "Enter a player name.";
-            } else if (!window.dgProfile.save(nameInput.value)) {
+            } else if (!window.dgProfile.save(nameInput.value, picker.value === "new")) {
                 error.textContent = "Your browser couldn't save the profile. Enable site storage to play.";
             } else {
                 const button = event.submitter;
@@ -163,7 +190,7 @@
                     if (button?.value === "host" || button?.value === "guest") {
                         form.dispatchEvent(new CustomEvent("coop-mode", {detail: button.value}));
                     } else {
-                        window.location.assign("play.html");
+                        window.location.assign("play.html?v=3");
                     }
                 };
                 if (!window.dgMenu?.select(button, proceed)) proceed();
@@ -174,20 +201,38 @@
         });
         nameInput.addEventListener("input", () => { error.hidden = true; });
 
+        picker.addEventListener("change", () => {
+            if (picker.value === "new") {
+                nameInput.value = "";
+                nameInput.focus();
+                play.textContent = "Play";
+                error.hidden = true;
+            } else if (window.dgProfile.select(picker.value)) {
+                updateMenu();
+            }
+        });
+
         function updateMenu() {
-            nameInput.value = window.dgProfile.read()?.name || "";
+            const active = window.dgProfile.read();
+            const profiles = window.dgProfile.list();
+            picker.replaceChildren(...profiles.map(profile => new Option(profile.label, profile.id)),
+                new Option("New profile…", "new"));
+            picker.value = active?.id || "new";
+            document.getElementById("profile-choices").hidden = !profiles.length;
+            nameInput.value = active?.name || "";
             error.hidden = true;
             try {
-                const saves = JSON.parse(localStorage.getItem("dirtguns.web.save.v1") || "{}");
-                play.textContent = saves?.["checkpoint.json"] ? "Continue" : "Play";
+                const saves = JSON.parse(localStorage.getItem(window.dgProfile.storageKey("dirtguns.web.save.v1")) || "{}");
+                play.textContent = active && saves?.["checkpoint.json"] ? "Continue" : "Play";
             } catch {
                 play.textContent = "Play";
             }
         }
+        updateMenu();
         window.addEventListener("pageshow", updateMenu);
     </script>
-    <script src="lan-client.js"></script>
-    <script src="coop.js"></script>
+    <script src="lan-client.js?v=3"></script>
+    <script src="coop.js?v=3"></script>
     <script type="importmap">
     {
         "imports": {

@@ -60,6 +60,7 @@ class Room:
     host: str
     token: str
     expires: float
+    slots: int = 4
     salt: bytes = b""
     password: bytes = b""
     open: bool = True
@@ -69,7 +70,8 @@ class Room:
     def listing(self, identity):
         return {"id": identity, "name": self.name, "host": self.host,
                 "players": 1 + sum(join.connected for join in self.joins.values()),
-                "reserved": len(self.joins), "locked": bool(self.password), "open": self.open}
+                "reserved": len(self.joins), "slots": self.slots,
+                "locked": bool(self.password), "open": self.open}
 
 
 class Directory:
@@ -124,17 +126,23 @@ class Directory:
         password = text(data, "password", 64)
         if not host:
             raise RoomError(400, "A player name is required.")
+        slots = data.get("slots", 4)
+        if type(slots) is not int or not 2 <= slots <= 4:
+            raise RoomError(400, "Choose two to four player slots.")
         identity = token_hex(8)
-        room = Room(name, host, token_hex(24), now + ROOM_LIFETIME, open=data.get("open") is not False)
+        room = Room(name, host, token_hex(24), now + ROOM_LIFETIME, slots=slots,
+                    open=data.get("open") is not False)
         if password:
             room.salt = bytes.fromhex(token_hex(16))
             room.password = password_hash(password, room.salt)
         self.rooms[identity] = room
-        return {"id": identity, "token": room.token}
+        return {"id": identity, "token": room.token, "name": name, "host": host, "slots": slots}
 
     def join(self, room, data, now, address):
-        if not room.open or len(room.joins) >= 3:
-            raise RoomError(409, "That room is closed or full.")
+        if not room.open:
+            raise RoomError(409, "That room is closed to new players.")
+        if len(room.joins) >= room.slots-1:
+            raise RoomError(409, "That room is full.")
         if room.retries.get(address, 0) > now:
             raise RoomError(429, "Wait a moment before trying another password.")
         if room.password:
@@ -154,7 +162,7 @@ class Directory:
         room.expires = now + ROOM_LIFETIME
         room.open = data.get("open") is not False
         connected = data.get("connected", [])
-        if not isinstance(connected, list) or len(connected) > 3:
+        if not isinstance(connected, list) or len(connected) >= room.slots:
             raise RoomError(400, "Invalid connected player list.")
         for identity, join in list(room.joins.items()):
             if identity in connected:

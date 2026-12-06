@@ -1,4 +1,4 @@
-<html lang="en-us"><script src="player-profile.js"></script>
+<html lang="en-us"><script src="player-profile.js?v=3"></script>
 <script>
     if (!window.dgProfile.read()) window.location.replace("./");
 </script>
@@ -48,7 +48,7 @@ async def custom_site():
                 zip_ref.extractall(appdir.as_posix())
     else:
         import tarfile
-        async with platform.fopen("game.tar.gz", "rb") as archive:
+        async with platform.fopen("game.tar.gz?v=3", "rb") as archive:
             tar = tarfile.open(fileobj=archive, mode="r:gz")
             tar.extractall(path=appdir.as_posix(), filter='tar')
             tar.close()
@@ -377,8 +377,8 @@ frameborder="1"
 
     <script type="application/javascript">
 
-    const saveKey = "dirtguns.web.save.v1";
-    const worldKey = "dirtguns.web.coop.world.v1";
+    const saveKey = window.dgProfile.storageKey("dirtguns.web.save.v1");
+    const worldKey = window.dgProfile.storageKey("dirtguns.web.coop.world.v1");
     window.dgSave = {
         readWorld() {
             try { return localStorage.getItem(worldKey) || "{}"; }
@@ -405,6 +405,32 @@ frameborder="1"
         }
     };
     window.dgMouse = {x: 0, y: 0};
+    window.dgCoopInput = { lost: false, inactive: false };
+    window.dgCoopClock = () => {
+        const runtime = window.Browser?.mainLoop;
+        const setTiming = window._emscripten_set_main_loop_timing;
+        if (!runtime?.func || typeof setTiming !== "function") return;
+        const mode = document.hidden ? 0 : 1;
+        if (runtime.timingMode === mode) return;
+        window.Module.pauseMainLoop();
+        setTiming(mode, document.hidden ? 40 : 1);
+        window.Module.resumeMainLoop();
+    };
+    if (new URLSearchParams(location.search).has("coop") && window.parent !== window) {
+        const releaseInput = () => {
+            window.dgCoopInput.lost = true;
+            window.dgCoopInput.inactive = true;
+            window.dgMouse.x = window.dgMouse.y = 0;
+        };
+        window.addEventListener("blur", releaseInput);
+        window.addEventListener("focus", () => { window.dgCoopInput.inactive = false; });
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) releaseInput();
+            else window.dgCoopInput.inactive = !document.hasFocus();
+            window.dgCoopClock();
+        });
+    }
+
     document.addEventListener("mousemove", (event) => {
         const canvas = document.getElementById("canvas");
         if (document.body.dataset.gameLooking === "1" &&
