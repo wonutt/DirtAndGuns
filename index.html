@@ -108,6 +108,7 @@
 </head>
 <body>
     <canvas id="menu-room" aria-hidden="true"></canvas>
+    <audio id="menu-music" src="menu-opheleia.mp3" loop preload="none"></audio>
     <main id="menu">
         <h1>Dirt&amp;Guns</h1>
         <form id="profile">
@@ -177,6 +178,24 @@
         const nameInput = document.getElementById("player-name");
         const picker = document.getElementById("profile-picker");
         const error = document.getElementById("profile-error");
+        const menuMusic = document.getElementById("menu-music");
+
+        function updateMenuMusic() {
+            if (document.hidden || document.querySelector("iframe")) {
+                menuMusic.pause();
+            } else if (menuMusic.paused) {
+                // Retry on a real interaction if the browser blocks autoplay.
+                menuMusic.play().catch(() => {});
+            }
+        }
+
+        menuMusic.volume = 0.48;
+        document.addEventListener("pointerup", updateMenuMusic);
+        document.addEventListener("keydown", updateMenuMusic);
+        document.addEventListener("visibilitychange", updateMenuMusic);
+        window.addEventListener("pageshow", updateMenuMusic);
+        window.addEventListener("pagehide", () => menuMusic.pause());
+        new MutationObserver(updateMenuMusic).observe(document.body, {childList: true});
 
         form.addEventListener("submit", (event) => {
             event.preventDefault();
@@ -190,7 +209,7 @@
                     if (button?.value === "host" || button?.value === "guest") {
                         form.dispatchEvent(new CustomEvent("coop-mode", {detail: button.value}));
                     } else {
-                        window.location.assign("play.html?v=3");
+                        window.location.assign("play.html?v=4");
                     }
                 };
                 if (!window.dgMenu?.select(button, proceed)) proceed();
@@ -232,7 +251,7 @@
         window.addEventListener("pageshow", updateMenu);
     </script>
     <script src="lan-client.js?v=3"></script>
-    <script src="coop.js?v=3"></script>
+    <script src="coop.js?v=4"></script>
     <script type="importmap">
     {
         "imports": {
