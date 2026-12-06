@@ -62,6 +62,7 @@
         connect.textContent = role === "host" ? "Accept reply" : "Generate reply";
         start.hidden = role !== "host" || !!screen || directory;
         document.getElementById("coop-back").textContent = screen ? "Close panel" : "Back";
+        document.getElementById("coop-back").disabled = busy;
         code.hidden = !code.value;
         if (directory) {
             status.textContent = lan.error || (busy ? "Preparing connection…" : role === "host"
@@ -116,7 +117,7 @@
         screen = document.createElement("iframe");
         screen.title = "Dirt&Guns co-op";
         screen.allow = "autoplay; fullscreen";
-        screen.src = "play.html?v=5&coop=" + role;
+        screen.src = "play.html?v=6&coop=" + role;
         document.body.append(screen);
         lobby.hidden = true;
         update();
@@ -317,7 +318,14 @@
             lobby.hidden = true;
             return;
         }
-        window.location.reload();
+        lan.cancelGuest();
+        role = "";
+        inbox.length = 0;
+        code.value = "";
+        incoming.value = "";
+        lobby.hidden = true;
+        update();
+        document.getElementById("player-name").focus({preventScroll: true});
     });
     document.getElementById("coop-show").addEventListener("click", () => {
         document.exitPointerLock?.();

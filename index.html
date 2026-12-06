@@ -26,12 +26,13 @@
             position: fixed;
             inset: 0;
             pointer-events: none;
-            background: linear-gradient(90deg, #130b08ee, #1b100bd9 23%, #170d09a0 39%, #170c0710 67%);
+            background: radial-gradient(ellipse at center, #170e0614 42%, #130b0866);
             z-index: 1;
         }
         main { position: relative; z-index: 2; display: grid; justify-items: center; text-align: center; gap: 1.5rem; }
         body.has-menu-room main { justify-self: start; margin-left: clamp(0rem, 5vw, 6rem); }
         body.has-menu-room h1 { font-size: clamp(3rem, 7.4vw, 6rem); }
+        body.has-menu-room main { text-shadow: 0 1px 3px #130b08, 0 0 12px #130b08; }
         body:has(iframe)::before, body:has(iframe) #menu-room { display: none; }
         @media (max-width: 700px) {
             body.has-menu-room main { justify-self: center; align-self: end; margin: 0 0 1rem; gap: .7rem; }
@@ -103,7 +104,7 @@
         #profile-choices { display: grid; gap: .45rem; justify-items: center; }
         #coop textarea { min-height: 3rem; padding: .4rem; resize: vertical; }
         #coop-show { display: none; position: fixed; bottom: .7rem; left: .7rem; z-index: 3; }
-        body:has(iframe) #coop-show { display: block; }
+        body:has(iframe:not(#solo-mine)) #coop-show { display: block; }
     </style>
 </head>
 <body>
@@ -179,24 +180,48 @@
         const picker = document.getElementById("profile-picker");
         const error = document.getElementById("profile-error");
         const menuMusic = document.getElementById("menu-music");
+        const menuRoom = document.getElementById("menu-room");
+        const musicLevel = 0.48;
+        let mineReady = false;
 
         function updateMenuMusic() {
-            if (document.hidden || document.querySelector("iframe")) {
+            if (document.hidden) {
                 menuMusic.pause();
-            } else if (menuMusic.paused) {
+            } else if (!mineReady && menuRoom.dataset.ready && menuMusic.paused) {
                 // Retry on a real interaction if the browser blocks autoplay.
                 menuMusic.play().catch(() => {});
             }
         }
 
-        menuMusic.volume = 0.48;
+        menuMusic.volume = musicLevel;
+        menuRoom.addEventListener("menuready", updateMenuMusic);
+        window.menuRoomFallback = () => {
+            menuRoom.dataset.ready = "fallback";
+            updateMenuMusic();
+        };
         document.addEventListener("pointerup", updateMenuMusic);
         document.addEventListener("keydown", updateMenuMusic);
         document.addEventListener("visibilitychange", updateMenuMusic);
         window.addEventListener("pageshow", updateMenuMusic);
         window.addEventListener("pagehide", () => menuMusic.pause());
-        new MutationObserver(updateMenuMusic).observe(document.body, {childList: true});
-        updateMenuMusic();
+        window.addEventListener("message", event => {
+            const mine = document.querySelector("iframe");
+            if (event.origin !== location.origin || event.source !== mine?.contentWindow) return;
+            if (event.data === "dirtguns-solo-exit" && mine.id === "solo-mine") {
+                window.location.replace("./");
+            } else if (event.data === "dirtguns-mine-ready" && !mineReady) {
+                mineReady = true;
+                if (menuMusic.paused) return;
+                const fadeStart = performance.now();
+                function fade(now) {
+                    const remaining = Math.max(0, 1-(now-fadeStart)/550);
+                    menuMusic.volume = musicLevel*remaining;
+                    if (remaining && !document.hidden) requestAnimationFrame(fade);
+                    else menuMusic.pause();
+                }
+                requestAnimationFrame(fade);
+            }
+        });
 
         form.addEventListener("submit", (event) => {
             event.preventDefault();
@@ -210,7 +235,13 @@
                     if (button?.value === "host" || button?.value === "guest") {
                         form.dispatchEvent(new CustomEvent("coop-mode", {detail: button.value}));
                     } else {
-                        window.location.assign("play.html?v=5");
+                        const mine = document.createElement("iframe");
+                        mine.id = "solo-mine";
+                        mine.title = "Dirt&Guns solo mine";
+                        mine.allow = "autoplay; fullscreen";
+                        mine.src = "play.html?v=6";
+                        document.getElementById("menu").hidden = true;
+                        document.body.append(mine);
                     }
                 };
                 if (!window.dgMenu?.select(button, proceed)) proceed();
@@ -251,8 +282,8 @@
         updateMenu();
         window.addEventListener("pageshow", updateMenu);
     </script>
-    <script src="lan-client.js?v=3"></script>
-    <script src="coop.js?v=5"></script>
+    <script src="lan-client.js?v=4"></script>
+    <script src="coop.js?v=6"></script>
     <script type="importmap">
     {
         "imports": {
@@ -261,6 +292,6 @@
         }
     }
     </script>
-    <script type="module" src="menu-scene.js"></script>
+    <script type="module" src="menu-scene.js?v=2" onerror="window.menuRoomFallback()"></script>
 </body>
 </html>

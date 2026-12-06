@@ -1,19 +1,62 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { samplePerformance } from "./menu-performance.js?v=1";
 
 const menu = document.getElementById("menu");
 const form = document.getElementById("profile");
 const canvas = document.getElementById("menu-room");
+const music = document.getElementById("menu-music");
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const modes = ["watch", "walk", "dance", "armed"];
-const mode = reduceMotion ? "watch" : modes[Math.floor(Math.random() * modes.length)];
 const narrow = matchMedia("(max-width: 700px)");
 const up = new THREE.Vector3(0, 1, 0);
+const roomCenter = .116;
 const aimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -3.05);
 const ray = new THREE.Raycaster();
 
 function approachAngle(from, to, blend) {
     return from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * blend;
+}
+
+function finishLoading(mode) {
+    canvas.dataset.ready = mode;
+    canvas.dispatchEvent(new Event("menuready"));
+}
+
+function animateFace(character) {
+    const face = { singing: {value: 0}, vowel: {value: 1}, blink: {value: 0}, wink: {value: 0} };
+    character.traverse(mesh => {
+        if (!mesh.isMesh || !mesh.material?.map || mesh.material.name !== "Face") return;
+        mesh.material.onBeforeCompile = shader => {
+            Object.assign(shader.uniforms, face);
+            shader.fragmentShader = `
+                uniform float singing;
+                uniform float vowel;
+                uniform float blink;
+                uniform float wink;
+                float faceOval(vec2 uv, vec2 center, vec2 size) {
+                    return 1.0-smoothstep(0.82,1.08,length((uv-center)/size));
+                }
+            ` + shader.fragmentShader.replace("#include <map_fragment>", `
+                #include <map_fragment>
+                vec2 mouth = vec2(0.50,0.788+singing*0.004);
+                float lips = faceOval(vMapUv,mouth,vec2(0.048*vowel,0.009+singing*0.026));
+                float openMouth = faceOval(vMapUv,mouth,vec2(0.038*vowel,0.004+singing*0.019));
+                diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.22,0.033,0.037),lips*singing*0.75);
+                diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.048,0.008,0.012),openMouth*singing);
+                float lowerLip = faceOval(vMapUv,mouth+vec2(0.0,singing*0.014),vec2(0.026,0.004));
+                diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.39,0.078,0.079),lowerLip*singing*0.58);
+                for (int eye = 0; eye < 2; ++eye) {
+                    vec2 center = vec2(eye == 0 ? 0.424 : 0.578,0.610);
+                    float closeEye = max(blink,eye == 0 ? wink : 0.0);
+                    vec3 skin = texture2D(map,center+vec2(0.0,0.065)).rgb;
+                    diffuseColor.rgb = mix(diffuseColor.rgb,skin,faceOval(vMapUv,center,vec2(0.045,0.041))*closeEye);
+                    float lashes = faceOval(vMapUv,center,vec2(0.034,0.006));
+                    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.12,0.035,0.026),lashes*closeEye);
+                }
+            `);
+        };
+    });
+    return face;
 }
 
 async function startScene() {
@@ -29,9 +72,12 @@ async function startScene() {
     const key = new THREE.PointLight(0xffbc83, 38, 9);
     key.position.set(1.5, 3.2, 2.7);
     scene.add(key);
-    const fill = new THREE.DirectionalLight(0xffe4cf, 1.1);
-    fill.position.set(-3, 3.2, 4);
+    const fill = new THREE.DirectionalLight(0xffe4cf, 1.05);
+    fill.position.set(roomCenter, 3.2, 4);
     scene.add(fill);
+    const rim = new THREE.PointLight(0xe9ac78, 10, 6);
+    rim.position.set(roomCenter, 2.4, -.55);
+    scene.add(rim);
 
     const character = room.scene.getObjectByName("Human_Female") ?? room.scene.getObjectByName("Human Female");
     if (!character) throw Error("The menu character is missing.");
@@ -40,13 +86,18 @@ async function startScene() {
     }
     const head = bone("head");
     const chest = bone("chest");
+    const pelvis = bone("pelvis");
     const right = ["upper_arm.R", "forearm.R", "hand.R"].map(bone);
     const left = ["upper_arm.L", "forearm.L", "hand.L"].map(bone);
+    const canPoseArms = [...right,...left].every(Boolean);
+    const face = animateFace(character);
     const mixer = new THREE.AnimationMixer(character);
     const action = name => mixer.clipAction(THREE.AnimationClip.findByName(room.animations, name));
-    const moving = action(mode === "walk" ? "Walk" : mode === "dance" ? "Slow Walk" : "Standing Idle");
-    moving.play();
-    if (mode === "dance") moving.timeScale = 1.35;
+    const idle = action("Standing Idle").play();
+    const step = action("Slow Walk").play();
+    step.setEffectiveWeight(0);
+    const pose = {arms: [[0,0,0],[0,0,0]]};
+    const tint = new THREE.Color();
 
     const shadowMap = document.createElement("canvas");
     shadowMap.width = shadowMap.height = 64;
@@ -68,21 +119,19 @@ async function startScene() {
         const height = canvas.clientHeight;
         if (!width || !height) return;
         camera.aspect = width / height;
-        camera.position.set(narrow.matches ? 0 : -.25, narrow.matches ? 1.92 : 1.62, narrow.matches ? 5.50 : 5.65);
-        camera.lookAt(narrow.matches ? 0 : .2, narrow.matches ? .31 : 1.00, .25);
         camera.updateProjectionMatrix();
-        camera.updateMatrixWorld();
         renderer.setSize(width, height, false);
     }
 
     let mount, muzzle, puff, light, tracer, shotSound;
-    if (mode === "armed" && [...right, ...left].every(Boolean)) {
+    async function loadWeapon() {
         const weapon = await loader.loadAsync("menu-tommy.glb");
         const mesh = weapon.scene.children[0];
         mesh.quaternion.identity();
         mesh.position.set(0, 0, .095);
         mesh.scale.multiplyScalar(2.05);
         mount = new THREE.Group();
+        mount.visible = false;
         mount.add(mesh);
         muzzle = new THREE.Object3D();
         muzzle.position.z = .315;
@@ -103,6 +152,7 @@ async function startScene() {
         shotSound.preload = "auto";
         shotSound.volume = .13;
     }
+    if (!reduceMotion && canPoseArms) void loadWeapon().catch(error => console.warn("Menu prop unavailable:", error.message));
 
     let pointerTarget = null;
     let chosenTarget = null;
@@ -173,7 +223,7 @@ async function startScene() {
 
     window.dgMenu = {
         select(button, proceed) {
-            if (!mount || menu.hidden || !button || document.hidden) return false;
+            if (!mount || !mount.visible || menu.hidden || !button || document.hidden) return false;
             if (firing) return true;
             firing = true;
             chosenTarget = button;
@@ -207,53 +257,73 @@ async function startScene() {
         const dt = previous ? Math.min(.05, (now-previous)/1000) : .016;
         previous = now;
         age += dt;
-        mixer.update(reduceMotion ? 0 : dt);
+        const performing = !reduceMotion && !music.paused;
+        const time = music.currentTime;
+        samplePerformance(time, pose);
+        idle.setEffectiveWeight(1-(performing ? pose.steps : 0));
+        step.setEffectiveWeight(performing ? pose.steps : 0);
+        idle.time = (performing ? time : age) % idle.getClip().duration;
+        // A step cycle spans four beats and stays in phase after a seek or loop.
+        step.time = (time % 2)/2 * step.getClip().duration;
+        mixer.update(0);
 
         const mark = chosenTarget || pointerTarget;
-        let x = narrow.matches ? 0 : 1.04;
-        let z = .82;
-        let facing = -.15;
-        if (mode === "walk") {
-            x += .70*Math.sin(age*.64);
-            z += .34*Math.cos(age*.64);
-            facing = Math.atan2(.70*Math.cos(age*.64), -.34*Math.sin(age*.64));
-        } else if (mode === "dance") {
-            const beat = age*5.5;
-            x += .23*Math.sin(beat*.5);
-            z += .14*Math.sin(beat);
-            facing += .47*Math.sin(beat*.5);
-            chest?.rotateZ(.19*Math.sin(beat));
-            head?.rotateZ(-.13*Math.sin(beat));
-        }
-        character.position.set(x, 0, z);
+        const x = (narrow.matches ? roomCenter : 1.17) + (performing ? pose.x : 0);
+        const z = .81 + (performing ? pose.z : 0);
+        const angle = performing ? pose.angle*.24 : 0;
+        const close = performing ? pose.close : .19;
+        const distance = THREE.MathUtils.lerp(narrow.matches ? 5.6 : 6.32, narrow.matches ? 4.3 : 4.62, close);
+        const targetY = narrow.matches ? .38+.19*close : .89+.24*close;
+        camera.position.set(roomCenter + distance*Math.sin(angle),targetY + .65-.23*close,
+            z + distance*Math.cos(angle));
+        camera.lookAt(roomCenter,targetY,.75);
+        camera.updateMatrixWorld();
+
+        key.color.setHex(performing ? pose.previousLight : 0xffbc83);
+        if (performing) key.color.lerp(tint.setHex(pose.light),pose.lightBlend);
+        key.position.set(roomCenter,3.1,2.7);
+        key.intensity = performing ? 31+8*pose.accent : 37;
+        rim.color.copy(key.color);
+        rim.intensity = performing && pose.section === "solo" ? 23 : 11;
+        face.singing.value = performing ? pose.mouth : 0;
+        face.vowel.value = pose.vowel;
+        face.blink.value = performing ? pose.blink : 0;
+        face.wink.value = performing ? pose.wink : 0;
+
+        let facing = performing ? pose.facing : -.13;
+        const armed = !!mount && (firing || (performing && pose.section === "warning" && !!mark));
+        if (mount) mount.visible = armed;
+        character.position.set(x,performing ? pose.bounce : 0,z);
         shadow.position.set(x,.012,z);
-        if (mark && (mode === "watch" || mount) && !reduceMotion) {
+        if (performing) {
+            pelvis?.rotateZ(pose.roll*.35);
+            chest?.rotateX(pose.pitch);
+            chest?.rotateZ(pose.roll);
+            head?.rotateX(pose.nod);
+            head?.rotateZ(pose.tilt);
+        }
+        if (mark && (armed || !performing) && !reduceMotion) {
             const target = aimAt(mark);
             if (target) {
-                const angle = Math.atan2(target.x-x, target.z-z);
-                facing = THREE.MathUtils.clamp(angle,-1.16,1.16);
-                head?.rotateY(THREE.MathUtils.clamp(angle-facing,-.28,.28));
+                const bearing = Math.atan2(target.x-x,target.z-z);
+                facing = THREE.MathUtils.clamp(bearing,-1.16,1.16);
+                head?.rotateY(THREE.MathUtils.clamp(bearing-facing,-.28,.28));
             }
         }
-        character.rotation.y = approachAngle(character.rotation.y,facing,Math.min(1,dt*7));
+        character.rotation.y = approachAngle(character.rotation.y,facing,Math.min(1,dt*12));
         character.updateWorldMatrix(true,true);
 
-        if (!mount && !reduceMotion && [...right, ...left].every(Boolean)) {
-            const dancing = mode === "dance";
-            for (const [arm,sign] of [[right,-1],[left,1]]) {
-                const upper = arm[0].getWorldPosition(new THREE.Vector3());
-                const beat = age*(dancing ? 5.5 : 3.8)+(sign>0 ? Math.PI : 0);
-                const gesture = .5+.5*Math.sin(beat);
-                const reach = dancing
-                    ? new THREE.Vector3(sign*(.13+.13*gesture),-.26+.46*gesture,.13+.09*Math.cos(beat))
-                    : new THREE.Vector3(sign*.12,-.34,.055+(mode === "walk" ? .12 : .04)*Math.sin(beat));
-                grip(arm,upper.add(reach.applyAxisAngle(up,character.rotation.y)));
+        if (!armed && performing && canPoseArms) {
+            for (const [i, arm] of [right,left].entries()) {
+                shoulder.copy(arm[0].getWorldPosition(shoulder));
+                destination.fromArray(pose.arms[i]).applyAxisAngle(up,character.rotation.y).add(shoulder);
+                grip(arm,destination);
             }
         }
-        if (mount) {
+        if (armed) {
             const blink = 1-THREE.MathUtils.clamp((now-shotTime)/76,0,1);
             const target = mark ? aimAt(mark) : null;
-            shoulder.copy(right[0].getWorldPosition(new THREE.Vector3()));
+            right[0].getWorldPosition(shoulder);
             destination.copy(target ?? new THREE.Vector3(x-.45,1.04,z+2.5));
             aim.copy(destination).sub(shoulder).normalize();
             grip(right,shoulder.clone().addScaledVector(aim,.31-blink*.015).add(new THREE.Vector3(0,-.11,0)));
@@ -266,10 +336,12 @@ async function startScene() {
             tracer.visible = shotTime > 0 && blink > .34;
             tracer.material.opacity = blink*.7;
         }
+        if (!armed && tracer) tracer.visible = false;
+        canvas.dataset.section = performing ? pose.section : "waiting";
         renderer.render(scene,camera);
         if (!canvas.dataset.ready) {
-            canvas.dataset.ready = mode;
             document.body.classList.add("has-menu-room");
+            finishLoading("stage");
         }
     }
     new ResizeObserver(resize).observe(canvas);
@@ -277,4 +349,7 @@ async function startScene() {
     requestAnimationFrame(draw);
 }
 
-startScene().catch(error => console.warn("Menu room unavailable:",error.message));
+startScene().catch(error => {
+    console.warn("Menu room unavailable:",error.message);
+    finishLoading("fallback");
+});

@@ -39,6 +39,7 @@ class LanRooms {
     }
 
     async start() {
+        if (this.available) return;
         try {
             const response = await this.api();
             if (response.version !== 1 || !Array.isArray(response.rooms)) return;
@@ -48,6 +49,20 @@ class LanRooms {
         } catch {
             // The static build uses manual offers and replies.
         }
+    }
+
+    cancelGuest() {
+        if (this.guest) {
+            const peer = this.guest;
+            void this.signal(peer, "DELETE").catch(() => {});
+            peer.pc.close();
+            this.guest = null;
+            this.room = null;
+        }
+        this.selected = null;
+        this.error = "";
+        document.getElementById("room-join-form").hidden = true;
+        document.getElementById("join-password").value = "";
     }
 
     setRooms(rooms) {
@@ -186,7 +201,7 @@ class LanRooms {
         try {
             if (this.transport.role() === "host") {
                 if (this.room) await this.hostPoll();
-            } else {
+            } else if (this.transport.role() === "guest") {
                 await this.guestPoll();
             }
         } catch (error) {
@@ -196,7 +211,7 @@ class LanRooms {
                 this.guest = null;
                 void this.signal(peer,"DELETE").catch(() => {});
             }
-            this.error = error.message;
+            if (this.transport.role()) this.error = error.message;
         } finally {
             this.polling = false;
             this.transport.update();
