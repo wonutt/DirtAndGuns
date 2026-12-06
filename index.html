@@ -6,7 +6,15 @@
     <meta name="theme-color" content="#19100b">
     <title>Dirt&amp;Guns</title>
     <link rel="icon" href="favicon.png">
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "./vendor/three/build/three.module.min.js",
+            "three/addons/": "./vendor/three/examples/jsm/"
+        }
+    }
+    </script>
+    <link rel="modulepreload" href="./vendor/three/build/three.module.min.js">
     <link rel="preload" href="menu-room.glb?v=2" as="fetch" type="model/gltf-binary" crossorigin>
     <script src="player-profile.js?v=3"></script>
     <style>
@@ -107,6 +115,11 @@
         #coop textarea { min-height: 3rem; padding: .4rem; resize: vertical; }
         #coop-show { display: none; position: fixed; bottom: .7rem; left: .7rem; z-index: 3; }
         body:has(iframe:not(#solo-mine)) #coop-show { display: block; }
+        html[data-desktop] #profile .modes, html[data-desktop] label[for="player-name"],
+        html[data-desktop] #player-name { display: none; }
+        #desktop-quit { min-width: 0; padding: .55rem .9rem; font-size: .92rem; }
+        #desktop-status { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center;
+            background: #19100be8; color: #ffedcb; font-size: 1.15rem; }
     </style>
 </head>
 <body>
@@ -126,10 +139,12 @@
                 <button id="switch-host" value="host" type="submit">Host Wi-Fi</button>
                 <button id="switch-join" value="guest" type="submit">Join Wi-Fi</button>
             </div>
+            <button id="desktop-quit" type="button" hidden>Quit</button>
             <p id="profile-error" role="alert" hidden></p>
         </form>
         <p>WASD to move. Mouse to look. Click to dig.</p>
     </main>
+    <p id="desktop-status" role="status" hidden></p>
     <button id="coop-show" type="button">Co-op room</button>
     <aside id="coop-progress" hidden>
         <p id="coop-progress-text" role="status"></p>
@@ -183,6 +198,7 @@
         const error = document.getElementById("profile-error");
         const menuMusic = document.getElementById("menu-music");
         const menuRoom = document.getElementById("menu-room");
+        const desktop = document.querySelector('meta[name="dirtguns-desktop"]');
         let mineReady = false;
 
         function updateMenuMusic() {
@@ -221,8 +237,42 @@
             }
         });
 
+        async function desktopAction(action) {
+            const status = document.getElementById("desktop-status");
+            const menu = document.getElementById("menu");
+            mineReady = true;
+            menuMusic.pause();
+            status.textContent = action === "play" ? "Opening the native mine…" : "Closing Dirt&Guns…";
+            status.hidden = false;
+            menu.hidden = true;
+            try {
+                const response = await fetch("/desktop/" + action, {
+                    method: "POST", headers: {"X-DirtGuns-Desktop": desktop.content}
+                });
+                const result = await response.json();
+                if (!response.ok) throw Error(result.error);
+                if (action === "play") location.reload();
+                else {
+                    status.textContent = "Dirt&Guns closed.";
+                    document.title = "Dirt&Guns closed";
+                }
+            } catch (failure) {
+                status.hidden = true;
+                menu.hidden = false;
+                error.textContent = failure.message || "The desktop launcher couldn't respond.";
+                error.hidden = false;
+                mineReady = false;
+                updateMenuMusic();
+            }
+        }
+
         form.addEventListener("submit", (event) => {
             event.preventDefault();
+            if (desktop) {
+                const proceed = () => void desktopAction("play");
+                if (!window.dgMenu?.select(event.submitter,proceed)) proceed();
+                return;
+            }
             if (!window.dgProfile.normalize(nameInput.value)) {
                 error.textContent = "Enter a player name.";
             } else if (!window.dgProfile.save(nameInput.value, picker.value === "new")) {
@@ -262,6 +312,12 @@
         });
 
         function updateMenu() {
+            if (desktop) {
+                form.noValidate = true;
+                nameInput.disabled = true;
+                play.textContent = desktop.dataset.continue === "1" ? "Continue" : "Play";
+                return;
+            }
             const active = window.dgProfile.read();
             const profiles = window.dgProfile.list();
             picker.replaceChildren(...profiles.map(profile => new Option(profile.label, profile.id)),
@@ -278,18 +334,15 @@
             }
         }
         updateMenu();
+        if (desktop) {
+            const quit = document.getElementById("desktop-quit");
+            quit.hidden = false;
+            quit.addEventListener("click", () => desktopAction("quit"));
+        }
         window.addEventListener("pageshow", updateMenu);
     </script>
     <script src="lan-client.js?v=4"></script>
     <script src="coop.js?v=6"></script>
-    <script type="importmap">
-    {
-        "imports": {
-            "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
-            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
-        }
-    }
-    </script>
     <script type="module" src="menu-scene.js?v=13" onerror="window.menuRoomFallback()"></script>
 </body>
 </html>

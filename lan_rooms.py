@@ -16,6 +16,12 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
+THREE_FILES = (
+    "vendor/three/build/three.module.min.js",
+    "vendor/three/build/three.core.min.js",
+    "vendor/three/examples/jsm/loaders/GLTFLoader.js",
+    "vendor/three/examples/jsm/utils/BufferGeometryUtils.js",
+)
 FILES = {
     "/": "index.html", "/index.html": "index.html", "/play.html": "play.html",
     "/coop.js": "coop.js", "/lan-client.js": "lan-client.js", "/player-profile.js": "player-profile.js",
@@ -25,6 +31,7 @@ FILES = {
     "/menu-opheleia.mp3": "menu-opheleia.mp3",
     "/menu-performance.js": "menu-performance.js",
     "/menu-rig.js": "menu-rig.js", "/menu-guitar.js": "menu-guitar.js",
+    **{"/" + path: path for path in THREE_FILES},
 }
 ROOM_LIFETIME = 90
 JOIN_LIFETIME = 45
