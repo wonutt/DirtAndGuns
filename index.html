@@ -108,7 +108,7 @@
 </head>
 <body>
     <canvas id="menu-room" aria-hidden="true"></canvas>
-    <audio id="menu-music" src="menu-opheleia.mp3" loop preload="none"></audio>
+    <audio id="menu-music" src="menu-opheleia.mp3?v=2" loop preload="auto"></audio>
     <main id="menu">
         <h1>Dirt&amp;Guns</h1>
         <form id="profile">
@@ -196,6 +196,7 @@
         window.addEventListener("pageshow", updateMenuMusic);
         window.addEventListener("pagehide", () => menuMusic.pause());
         new MutationObserver(updateMenuMusic).observe(document.body, {childList: true});
+        updateMenuMusic();
 
         form.addEventListener("submit", (event) => {
             event.preventDefault();
@@ -209,7 +210,7 @@
                     if (button?.value === "host" || button?.value === "guest") {
                         form.dispatchEvent(new CustomEvent("coop-mode", {detail: button.value}));
                     } else {
-                        window.location.assign("play.html?v=4");
+                        window.location.assign("play.html?v=5");
                     }
                 };
                 if (!window.dgMenu?.select(button, proceed)) proceed();
@@ -251,7 +252,7 @@
         window.addEventListener("pageshow", updateMenu);
     </script>
     <script src="lan-client.js?v=3"></script>
-    <script src="coop.js?v=4"></script>
+    <script src="coop.js?v=5"></script>
     <script type="importmap">
     {
         "imports": {

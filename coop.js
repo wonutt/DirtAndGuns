@@ -116,7 +116,7 @@
         screen = document.createElement("iframe");
         screen.title = "Dirt&Guns co-op";
         screen.allow = "autoplay; fullscreen";
-        screen.src = "play.html?v=4&coop=" + role;
+        screen.src = "play.html?v=5&coop=" + role;
         document.body.append(screen);
         lobby.hidden = true;
         update();
