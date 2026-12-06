@@ -54,19 +54,55 @@
         button:hover { background: #ffd488; }
         button:focus-visible, input:focus-visible { outline: 3px solid white; outline-offset: 5px; }
         p { margin: 0; color: #e4cbad; }
+        [hidden] { display: none !important; }
+        .modes { display: flex; flex-wrap: wrap; justify-content: center; gap: .55rem; }
+        .modes button { min-width: auto; font-size: .95rem; }
+        button:disabled { opacity: .55; cursor: initial; }
+        iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+        #coop {
+            position: fixed; inset: auto 1rem 1rem auto; z-index: 4;
+            width: min(24rem, calc(100vw - 4rem)); display: grid; gap: .6rem;
+            padding: 1rem; border: 1px solid #b87846; border-radius: .5rem; background: #21140e;
+        }
+        #coop h2 { margin: 0; }
+        #coop ul { margin: 0; padding-left: 1.4rem; }
+        #coop input { width: auto; }
+        #coop textarea { min-height: 3rem; padding: .4rem; resize: vertical; }
+        #coop-show { display: none; position: fixed; bottom: .7rem; left: .7rem; z-index: 3; }
+        body:has(iframe) #coop-show { display: block; }
     </style>
 </head>
 <body>
-    <main>
+    <main id="menu">
         <h1>Dirt&amp;Guns</h1>
         <form id="profile">
             <label for="player-name">Player name</label>
             <input id="player-name" type="text" maxlength="20" autocomplete="nickname" required>
-            <button id="play" type="submit">Play</button>
+            <button id="play" value="solo" type="submit">Play</button>
+            <div class="modes">
+                <button id="switch-host" value="host" type="submit">Host Wi-Fi</button>
+                <button id="switch-join" value="guest" type="submit">Join Wi-Fi</button>
+            </div>
             <p id="profile-error" role="alert" hidden></p>
         </form>
         <p>WASD to move. Mouse to look. Click to dig.</p>
     </main>
+    <button id="coop-show" type="button">Co-op room</button>
+    <section id="coop" hidden aria-labelledby="coop-title">
+        <h2 id="coop-title">Wi-Fi co-op</h2>
+        <p id="coop-status" role="status"></p>
+        <p>Exchange codes with a friend on the same network.</p>
+        <label id="coop-joinable"><input id="coop-open" type="checkbox" checked> Allow new players</label>
+        <ul id="coop-players" aria-label="Players in this room"></ul>
+        <button id="coop-invite" type="button">Make invite</button>
+        <textarea id="coop-code" aria-label="Code to send" readonly hidden></textarea>
+        <textarea id="coop-incoming" aria-label="Code received" placeholder="Paste the code you received"></textarea>
+        <div class="modes">
+            <button id="coop-connect" type="button">Connect</button>
+            <button id="coop-start" type="button">Enter mine</button>
+            <button id="coop-back" type="button">Back</button>
+        </div>
+    </section>
     <script>
         const play = document.getElementById("play");
         const form = document.getElementById("profile");
@@ -80,7 +116,11 @@
             } else if (!window.dgProfile.save(nameInput.value)) {
                 error.textContent = "Your browser couldn't save the profile. Enable site storage to play.";
             } else {
-                window.location.assign("play.html");
+                if (event.submitter?.value === "host" || event.submitter?.value === "guest") {
+                    form.dispatchEvent(new CustomEvent("coop-mode", {detail: event.submitter.value}));
+                } else {
+                    window.location.assign("play.html");
+                }
                 return;
             }
             error.hidden = false;
@@ -100,5 +140,6 @@
         }
         window.addEventListener("pageshow", updateMenu);
     </script>
+    <script src="coop.js"></script>
 </body>
 </html>

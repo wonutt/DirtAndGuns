@@ -378,7 +378,16 @@ frameborder="1"
     <script type="application/javascript">
 
     const saveKey = "dirtguns.web.save.v1";
+    const worldKey = "dirtguns.web.coop.world.v1";
     window.dgSave = {
+        readWorld() {
+            try { return localStorage.getItem(worldKey) || "{}"; }
+            catch { return "{}"; }
+        },
+        writeWorld(data) {
+            try { localStorage.setItem(worldKey, data); return true; }
+            catch { return false; }
+        },
         read() {
             try {
                 return localStorage.getItem(saveKey) || "{}";
