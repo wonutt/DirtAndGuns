@@ -59,7 +59,7 @@ export function plantedSteps(character) {
     const offset = new THREE.Vector3();
     return {
         joints: legs.flatMap(leg => leg.limb),
-        update(time, stride, route, heading, headingAt) {
+        update(time, stride, route, heading, headingAt, crossoverAt) {
             forward.set(Math.sin(heading),0,Math.cos(heading));
             for (const [i,{limb,ankle,footRotation,toe}] of legs.entries()) {
                 const cycle = time/stride + i*.5;
@@ -74,6 +74,16 @@ export function plantedSteps(character) {
                 const toHeading = headingAt?.(toTime) ?? 0;
                 here.add(offset.set(ankle.x,0,ankle.z).applyAxisAngle(up,fromHeading));
                 next.add(offset.set(ankle.x,0,ankle.z).applyAxisAngle(up,toHeading));
+                const fromCross = crossoverAt?.(fromTime) ?? 0;
+                const toCross = crossoverAt?.(toTime) ?? 0;
+                if (fromCross*ankle.x < 0) {
+                    here.x += fromCross;
+                    here.z += .055;
+                }
+                if (toCross*ankle.x < 0) {
+                    next.x += toCross;
+                    next.z += .055;
+                }
                 const distance = here.distanceTo(next);
                 const lift = .085*Math.min(1,distance/.14)*Math.sin(Math.PI*swing);
                 here.lerp(next,swing);
