@@ -148,7 +148,7 @@ async function startScene() {
         const depth = singerZ-standCenterZ;
         const aroundX = standX-standX*Math.cos(a)-depth*Math.sin(a);
         const aroundZ = standCenterZ-standX*Math.sin(a)+depth*Math.cos(a);
-        const x = singerMark + solo*.46
+        const x = singerMark + solo*.58
             + THREE.MathUtils.lerp(stepPose.x*(.24+solo*.05),aroundX,finale);
         const z = THREE.MathUtils.lerp(singerZ + solo*.22 + stepPose.z*(.30+solo*.25),aroundZ,finale);
         return target.set(x,0,z);
@@ -288,6 +288,7 @@ async function startScene() {
 
         const takeGuitar = performing ? step(85.8,86.91)*(1-step(123.48,124.04)) : 0;
         const front = performing ? step(86.91,88.30)*(1-step(121.48,123.48)) : 0;
+        const guitarWindow = performing ? step(85.20,85.84)*(1-step(124.04,124.52)) : 0;
         const sweep = Math.sin(Math.PI*front);
         guitar.visible = !armed;
         guitar.position.set(.03+.28*sweep,1.03-.08*front+.12*sweep,-.162+.368*front);
@@ -296,6 +297,12 @@ async function startScene() {
         guitar.quaternion.copy(guitarBack).slerp(guitarFront,front).premultiply(actorTurn);
         guitar.updateWorldMatrix(true,true);
         const playing = performing ? step(88.30,88.51)*(1-step(121.16,121.48)) : 0;
+        if (guitarWindow) {
+            right[0].getWorldPosition(shoulder);
+            handTarget.set(-.105,-.339,-.035).applyAxisAngle(up,character.rotation.y).add(shoulder);
+            right[2].getWorldPosition(handRest);
+            grip(right,handRest.lerp(handTarget,guitarWindow));
+        }
         if (takeGuitar) {
             const fret = .116+.105*front+.035*front*Math.sin(time*4.2);
             const onNeck = THREE.MathUtils.smoothstep(front,.79,1);
@@ -316,7 +323,7 @@ async function startScene() {
                 grip(right,handRest.lerp(handTarget,playing));
             }
         }
-        canvas.dataset.mic = micCarry > .5 ? "in-hand" : "in-stand";
+        canvas.dataset.mic = !stand.visible ? "hidden" : micCarry > .5 ? "in-hand" : "in-stand";
         canvas.dataset.guitar = front > .95 ? "playing" : front > .02 ? "moving" : "on-back";
         canvas.dataset.strum = playing > 0 ? "active" : "rest";
     }
@@ -420,7 +427,7 @@ async function startScene() {
         const close = performing ? pose.close : .19;
         const portrait = narrow.matches;
         const distance = Math.max(THREE.MathUtils.lerp(portrait ? 5.6 : 6.36, portrait ? 4.64 : 4.86, close),
-            portrait ? .90/(camera.aspect*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))) : 0);
+            portrait ? 1.04/(camera.aspect*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))) : 0);
         const targetX = portrait ? singerMark+.14 : roomCenter;
         const targetY = portrait ? .28+.15*close : .89+.24*close;
         camera.position.set(targetX + distance*Math.sin(angle),targetY + .65-.23*close,
@@ -441,24 +448,29 @@ async function startScene() {
 
         const armed = !!mount && (firing || idleMode === "armed");
         if (mount) mount.visible = armed;
+        stand.visible = microphone.visible = idleMode === null;
         stand.position.set(singerMark+standX,0,standZ);
         dock.getWorldPosition(micPosition);
         const crouch = performing ? THREE.MathUtils.smoothstep(time,126.7,128.24)
             * (1-THREE.MathUtils.smoothstep(time,128.72,130.43)) : 0;
         const orbiting = performing && time >= orbitStart && time <= orbitEnd;
-        character.position.set(x,route ? -.030+(performing ? pose.bounce*.40 : 0)-.275*crouch : 0,z);
+        const hipBeat = Math.sin((time-.39)*Math.PI*4);
+        const lapSway = orbiting ? Math.sin(Math.PI*(time-orbitStart)/(orbitEnd-orbitStart)) : 0;
+        character.position.set(x,route ? -.030+(performing ? pose.bounce*.40 : 0)
+            -crouch*(.332-.018*hipBeat)+lapSway*.022*hipBeat : 0,z);
         shadow.position.set(x,.012,z);
         if (performing) {
             const atMic = pose.section !== "solo";
-            pelvis.rotateZ(pose.roll*.29);
+            pelvis.rotateZ(pose.roll*.29 + (.14*crouch+.11*lapSway)*hipBeat);
+            pelvis.rotateY(.12*lapSway*Math.sin((time-.39)*Math.PI*2));
             chest.rotateX(pose.pitch*.62 + .21*crouch);
-            chest.rotateZ(pose.roll*.63);
+            chest.rotateZ(pose.roll*.63 - (.08*crouch+.13*lapSway)*hipBeat);
             if (atMic && !orbiting) {
                 const toMic = Math.atan2(micPosition.x-x,micPosition.z-z);
                 facing = THREE.MathUtils.lerp(facing,toMic,.48);
                 neck.rotateX(.033+pose.nod*.19);
             } else if (orbiting) {
-                facing = -.065+.18*Math.sin(orbitAngle(time));
+                facing = -.065+.18*Math.sin(orbitAngle(time))+.075*lapSway*hipBeat;
             }
             head.rotateX(pose.nod*.46-.13*crouch);
             head.rotateZ(pose.tilt*.48);
@@ -481,6 +493,9 @@ async function startScene() {
                 arm[0].getWorldPosition(shoulder);
                 if (performing) {
                     destination.fromArray(pose.arms[i]);
+                    if (orbiting && i === 0) {
+                        destination.set(-.20-.036*hipBeat,-.27+.11*hipBeat,.09+.09*lapSway);
+                    }
                 } else {
                     const phase = beat+i*Math.PI;
                     const raise = (.5+.5*Math.sin(phase))*settle;

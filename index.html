@@ -287,7 +287,7 @@
                         mine.id = "solo-mine";
                         mine.title = "Dirt&Guns solo mine";
                         mine.allow = "autoplay; fullscreen";
-                        mine.src = "play.html?v=6";
+                        mine.src = "play.html?v=7";
                         document.getElementById("menu").hidden = true;
                         document.body.append(mine);
                     }
@@ -342,8 +342,8 @@
         window.addEventListener("pageshow", updateMenu);
     </script>
     <script src="lan-client.js?v=4"></script>
-    <script src="coop.js?v=6"></script>
-    <script type="module" src="menu-scene.js?v=13" onerror="window.menuRoomFallback()"></script>
+    <script src="coop.js?v=7"></script>
+    <script type="module" src="menu-scene.js?v=14" onerror="window.menuRoomFallback()"></script>
     <script>
         (() => {
             if (window.top !== window || !location.hostname.endsWith(".vercel.app")) return;
