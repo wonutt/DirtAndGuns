@@ -92,6 +92,21 @@ async function startScene() {
 
     const character = room.scene.getObjectByName("Human_Female") ?? room.scene.getObjectByName("Human Female");
     if (!character) throw Error("The menu character is missing.");
+    if (document.documentElement.hasAttribute("data-android")) {
+        const hair = character.getObjectByName("Layered_Waves") ?? character.getObjectByName("Layered Waves");
+        hair?.traverse(mesh => {
+            if (!mesh.isMesh) return;
+            const positions = mesh.geometry.getAttribute("position");
+            for (let i = 0; i < positions.count; ++i) {
+                const y = positions.getY(i);
+                const crown = THREE.MathUtils.smoothstep(y, 1.55, 1.65);
+                const width = 1 + .19 * crown;
+                positions.setXYZ(i, positions.getX(i) * width, y + .018 * crown,
+                    -.012 + (positions.getZ(i) + .012) * width);
+            }
+            positions.needsUpdate = true;
+        });
+    }
     const bone = name => jointOf(character,name);
     const head = bone("head");
     const chest = bone("chest");
