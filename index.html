@@ -183,7 +183,6 @@
         const error = document.getElementById("profile-error");
         const menuMusic = document.getElementById("menu-music");
         const menuRoom = document.getElementById("menu-room");
-        const musicLevel = 0.48;
         let mineReady = false;
 
         function updateMenuMusic() {
@@ -195,7 +194,7 @@
             }
         }
 
-        menuMusic.volume = musicLevel;
+        menuMusic.volume = 0.48;
         menuMusic.addEventListener("ended", () => {
             if (mineReady) return;
             menuMusic.currentTime = 0;
@@ -218,15 +217,7 @@
                 window.location.replace("./");
             } else if (event.data === "dirtguns-mine-ready" && !mineReady) {
                 mineReady = true;
-                if (menuMusic.paused) return;
-                const fadeStart = performance.now();
-                function fade(now) {
-                    const remaining = Math.max(0, 1-(now-fadeStart)/550);
-                    menuMusic.volume = musicLevel*remaining;
-                    if (remaining && !document.hidden) requestAnimationFrame(fade);
-                    else menuMusic.pause();
-                }
-                requestAnimationFrame(fade);
+                menuMusic.pause();
             }
         });
 
@@ -299,6 +290,6 @@
         }
     }
     </script>
-    <script type="module" src="menu-scene.js?v=10" onerror="window.menuRoomFallback()"></script>
+    <script type="module" src="menu-scene.js?v=13" onerror="window.menuRoomFallback()"></script>
 </body>
 </html>

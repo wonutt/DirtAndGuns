@@ -22,7 +22,7 @@ function pointBone(joint, direction) {
     setWorldRotation(joint, delta.multiply(rotation));
 }
 
-function setWorldRotation(joint, rotation) {
+export function setWorldRotation(joint, rotation) {
     const parent = joint.parent.getWorldQuaternion(new THREE.Quaternion());
     joint.quaternion.copy(parent.invert().multiply(rotation));
     joint.updateWorldMatrix(false,true);
