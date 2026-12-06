@@ -24,6 +24,7 @@ FILES = {
     "/menu-tommy.glb": "menu-tommy.glb", "/menu-shot.ogg": "menu-shot.ogg",
     "/menu-opheleia.mp3": "menu-opheleia.mp3",
     "/menu-performance.js": "menu-performance.js",
+    "/menu-rig.js": "menu-rig.js", "/menu-guitar.js": "menu-guitar.js",
 }
 ROOM_LIFETIME = 90
 JOIN_LIFETIME = 45

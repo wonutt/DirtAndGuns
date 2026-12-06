@@ -35,21 +35,21 @@ const vocals = [
     [149.45, 150.26, 1.1],
 ];
 
-// Camera distance, stage angle, travel, step weight, and lighting change at musical sections.
+// Camera distance, stage angle, travel, and lighting change at musical sections.
 const sections = [
-    {at: 0, name: "intro", close: .79, angle: -.21, pace: .16, steps: .11, light: 0xefa974},
-    {at: 9.25, name: "count-in", close: .16, angle: .23, pace: .56, steps: .36, light: 0xf4bc6e},
-    {at: 16.45, name: "verse", close: .48, angle: -.12, pace: .67, steps: .42, light: 0xf29a69},
-    {at: 33.1, name: "build", close: .56, angle: .21, pace: .35, steps: .29, light: 0xff7065},
-    {at: 42.15, name: "chorus", close: .27, angle: -.24, pace: .73, steps: .54, light: 0xffc16a},
-    {at: 60.75, name: "verse", close: .49, angle: .14, pace: .61, steps: .39, light: 0xef9180},
-    {at: 77.68, name: "warning", close: .91, angle: -.27, pace: .12, steps: .10, light: 0xf0767a},
-    {at: 85.88, name: "solo", close: .12, angle: .30, pace: .99, steps: .66, light: 0xa17be9},
-    {at: 103.55, name: "solo", close: .36, angle: -.30, pace: .95, steps: .65, light: 0x72a7ea},
-    {at: 114.80, name: "solo", close: .06, angle: .26, pace: .88, steps: .62, light: 0xe789c1},
-    {at: 124.1, name: "finale", close: .33, angle: -.16, pace: .79, steps: .59, light: 0xffb365},
-    {at: 141.15, name: "outro", close: .87, angle: .19, pace: .13, steps: .09, light: 0xffa88e},
-    {at: 151.2, name: "outro", close: .79, angle: -.21, pace: .16, steps: .11, light: 0xefa974},
+    {at: 0, name: "intro", close: .79, angle: -.21, pace: .16, light: 0xefa974},
+    {at: 9.25, name: "count-in", close: .16, angle: .23, pace: .56, light: 0xf4bc6e},
+    {at: 16.45, name: "verse", close: .48, angle: -.12, pace: .67, light: 0xf29a69},
+    {at: 33.1, name: "build", close: .56, angle: .21, pace: .35, light: 0xff7065},
+    {at: 42.15, name: "chorus", close: .27, angle: -.24, pace: .73, light: 0xffc16a},
+    {at: 60.75, name: "verse", close: .49, angle: .14, pace: .61, light: 0xef9180},
+    {at: 77.68, name: "warning", close: .91, angle: -.27, pace: .12, light: 0xf0767a},
+    {at: 85.88, name: "solo", close: .12, angle: .30, pace: .99, light: 0xa17be9},
+    {at: 103.55, name: "solo", close: .36, angle: -.30, pace: .95, light: 0x72a7ea},
+    {at: 114.80, name: "solo", close: .06, angle: .26, pace: .88, light: 0xe789c1},
+    {at: 124.1, name: "finale", close: .33, angle: -.16, pace: .79, light: 0xffb365},
+    {at: 141.15, name: "outro", close: .87, angle: .19, pace: .13, light: 0xffa88e},
+    {at: 151.2, name: "outro", close: .79, angle: -.21, pace: .16, light: 0xefa974},
 ];
 
 // Hand targets in facing-relative space, measured from each shoulder.
@@ -81,7 +81,7 @@ const cues = [
 ];
 
 const digs = [43.71, 44.41, 44.98, 51.66, 52.34, 52.95, 125.68, 126.39, 127.04, 133.73, 134.51, 135.04];
-const spins = [89.4, 98.0, 107.9, 119.4];
+const turnMarks = [89.4, 98.0, 107.9, 119.4];
 const beatLength = .5;
 const beatOrigin = .39;
 
@@ -126,7 +126,6 @@ export function samplePerformance(time, pose) {
     pose.previousLight = previous.light;
     pose.light = section.light;
     pose.lightBlend = cut;
-    pose.steps = mix(previous.steps, section.steps, cut);
     pose.accent = (1 + Math.cos(beat))*.5;
     pose.x = drive*(.30*shift + .21*Math.sin(beat/16));
     pose.z = drive*(.12*Math.sin(beat*.25 + 1) + .085*Math.sin(beat/16));
@@ -155,9 +154,9 @@ export function samplePerformance(time, pose) {
         pose.arms[1][0] = .19 + .06*riff;
         pose.arms[1][1] = -.13 + .08*riff;
         pose.arms[1][2] = .26;
-        let turns = 0;
-        for (const spin of spins) turns += ease((time-spin)/.98);
-        pose.facing += Math.PI*2*turns;
+        let turn = 0;
+        for (const mark of turnMarks) turn += pulse(time,mark,mark+1.42,.46);
+        pose.facing += .72*turn;
         pose.roll += .13*riff;
     }
 

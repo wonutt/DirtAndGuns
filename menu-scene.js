@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { samplePerformance } from "./menu-performance.js?v=1";
+import { samplePerformance } from "./menu-performance.js?v=3";
+import { createGuitar } from "./menu-guitar.js?v=1";
+import { jointOf, plantedSteps, sampleRig, solveLimb } from "./menu-rig.js?v=3";
 
 const menu = document.getElementById("menu");
 const form = document.getElementById("profile");
@@ -9,7 +11,9 @@ const music = document.getElementById("menu-music");
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const narrow = matchMedia("(max-width: 700px)");
 const up = new THREE.Vector3(0, 1, 0);
+const down = new THREE.Vector3(0, -1, 0);
 const roomCenter = .116;
+const singerMark = .86;
 const idleModes = ["watch", "walk", "dance", "armed"];
 const aimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -3.05);
 const ray = new THREE.Raycaster();
@@ -66,7 +70,7 @@ async function startScene() {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     const loader = new GLTFLoader();
-    const room = await loader.loadAsync("menu-room.glb");
+    const room = await loader.loadAsync("menu-room.glb?v=2");
     const scene = new THREE.Scene();
     scene.add(room.scene);
     scene.add(new THREE.HemisphereLight(0xffe6cc, 0x5d453b, 2.05));
@@ -82,25 +86,64 @@ async function startScene() {
 
     const character = room.scene.getObjectByName("Human_Female") ?? room.scene.getObjectByName("Human Female");
     if (!character) throw Error("The menu character is missing.");
-    function bone(name) {
-        return character.getObjectByName(name) ?? character.getObjectByName(name.replaceAll(".", ""));
-    }
+    const bone = name => jointOf(character,name);
     const head = bone("head");
     const chest = bone("chest");
     const pelvis = bone("pelvis");
+    const neck = bone("neck");
+    const restHead = head.quaternion.clone();
+    const restNeck = neck.quaternion.clone();
     const right = ["upper_arm.R", "forearm.R", "hand.R"].map(bone);
     const left = ["upper_arm.L", "forearm.L", "hand.L"].map(bone);
     const canPoseArms = [...right,...left].every(Boolean);
     const face = animateFace(character);
+    const feet = plantedSteps(character);
+    const stand = new THREE.Group();
+    const standMesh = room.scene.getObjectByName("stand");
+    const micMesh = room.scene.getObjectByName("Mic");
+    stand.add(standMesh);
+    scene.add(stand);
+    const microphone = new THREE.Group();
+    const dock = new THREE.Object3D();
+    const gripOffset = new THREE.Vector3(.003,5.26,-.05).multiply(micMesh.scale);
+    dock.position.copy(micMesh.position).add(gripOffset);
+    stand.add(dock);
+    micMesh.position.copy(gripOffset).negate();
+    microphone.add(micMesh);
+    scene.add(microphone);
+    const guitar = createGuitar();
+    scene.add(guitar);
+    const micPosition = new THREE.Vector3();
     const mixer = new THREE.AnimationMixer(character);
     const action = name => mixer.clipAction(THREE.AnimationClip.findByName(room.animations, name));
     const idle = action("Standing Idle").play();
     const step = action("Slow Walk").play();
     const walk = action("Walk").play();
+    const sampleBase = sampleRig(mixer,[head,neck,chest,pelvis,...right,...left,...feet.joints]);
     step.setEffectiveWeight(0);
     walk.setEffectiveWeight(0);
     const pose = {arms: [[0,0,0],[0,0,0]]};
+    const stepPose = {arms: [[0,0,0],[0,0,0]]};
     const tint = new THREE.Color();
+    const leadRoute = (time, target) => {
+        samplePerformance(time,stepPose);
+        const solo = THREE.MathUtils.smoothstep(time,85.88,87.8)
+            * (1-THREE.MathUtils.smoothstep(time,121.8,124.1));
+        const home = narrow.matches ? roomCenter : singerMark;
+        return target.set(home + solo*(narrow.matches ? .26 : .46) + stepPose.x*(.24+solo*.05),0,
+            .78 + solo*.22 + stepPose.z*(.30+solo*.25));
+    };
+    const walkRoute = (time,target) => {
+        const entry = THREE.MathUtils.smoothstep(time,0,.65);
+        return target.set((narrow.matches ? roomCenter : singerMark) + entry*(narrow.matches ? .36 : .62)*Math.sin(time*.72),
+            0,.65+entry*.30*Math.cos(time*.72));
+    };
+    const walkHeading = time => Math.atan2((narrow.matches ? .36 : .62)*Math.cos(time*.72),-.30*Math.sin(time*.72));
+    const danceRoute = (time,target) => {
+        const entry = THREE.MathUtils.smoothstep(time,0,.65);
+        return target.set((narrow.matches ? roomCenter : singerMark) + entry*.23*Math.sin(time*2.75),
+            0,.72+entry*.14*Math.sin(time*5.5));
+    };
 
     const shadowMap = document.createElement("canvas");
     shadowMap.width = shadowMap.height = 64;
@@ -165,6 +208,13 @@ async function startScene() {
     const destination = new THREE.Vector3();
     const shoulder = new THREE.Vector3();
     const aim = new THREE.Vector3();
+    const location = new THREE.Vector3();
+    const handTarget = new THREE.Vector3();
+    const handRest = new THREE.Vector3();
+    const propTarget = new THREE.Vector3();
+    const guitarBack = new THREE.Quaternion().setFromEuler(new THREE.Euler(0,Math.PI,1.02));
+    const guitarFront = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.08,0,.27));
+    const actorTurn = new THREE.Quaternion();
 
     function aimAt(element) {
         const bounds = canvas.getBoundingClientRect();
@@ -183,28 +233,53 @@ async function startScene() {
         button.addEventListener("blur", () => { if (pointerTarget === button) pointerTarget = null; });
     }
 
-    function pointBone(joint, direction) {
-        const rotation = joint.getWorldQuaternion(new THREE.Quaternion());
-        const delta = new THREE.Quaternion().setFromUnitVectors(up.clone().applyQuaternion(rotation), direction.normalize());
-        const parent = joint.parent.getWorldQuaternion(new THREE.Quaternion());
-        joint.quaternion.copy(parent.invert().multiply(delta.multiply(rotation)));
-        joint.updateWorldMatrix(false, true);
-    }
+    const grip = (arm,target) => solveLimb(arm,target,down);
 
-    function grip(arm, target) {
-        const [upper, elbow, hand] = arm;
-        const from = upper.getWorldPosition(new THREE.Vector3());
-        const direction = target.clone().sub(from);
-        const a = elbow.position.length();
-        const b = hand.position.length();
-        const length = THREE.MathUtils.clamp(direction.length(), .11, a+b-.008);
-        direction.normalize();
-        const along = (a*a - b*b + length*length)/(2*length);
-        const lower = new THREE.Vector3(0,-1,0).addScaledVector(direction,direction.y).normalize();
-        const bend = from.clone().addScaledVector(direction,along)
-            .addScaledVector(lower, Math.sqrt(Math.max(0,a*a-along*along)));
-        pointBone(upper,bend.clone().sub(from));
-        pointBone(elbow,from.addScaledVector(direction,length).sub(bend));
+    function positionProps(time, performing, armed) {
+        const step = (start,end) => THREE.MathUtils.smoothstep(time,start,end);
+        const micReach = performing ? step(3.55,4.63)*(1-step(85.28,85.88)) : 0;
+        const micCarry = performing ? step(4.63,5.29)*(1-step(83.53,85.28)) : 0;
+        dock.getWorldPosition(micPosition);
+        propTarget.copy(micPosition);
+        if (micCarry) {
+            character.localToWorld(handTarget.set(.108,1.387,.191));
+            propTarget.lerp(handTarget,micCarry);
+        }
+        if (micReach) {
+            left[2].getWorldPosition(handRest);
+            grip(left,handRest.lerp(propTarget,micReach));
+            if (micCarry) {
+                // The mic follows the solved palm when it is out of the clip.
+                left[2].getWorldPosition(handTarget);
+                propTarget.lerp(handTarget,THREE.MathUtils.smoothstep(micCarry,0,.20));
+            }
+        }
+        microphone.position.copy(propTarget);
+        microphone.rotation.set(-.09*micCarry,character.rotation.y*micCarry,.23*micCarry);
+
+        const takeGuitar = performing ? step(85.8,86.91)*(1-step(123.48,124.04)) : 0;
+        const front = performing ? step(86.91,88.30)*(1-step(121.48,123.48)) : 0;
+        const sweep = Math.sin(Math.PI*front);
+        guitar.visible = !armed;
+        guitar.position.set(.03+.28*sweep,1.03-.08*front+.12*sweep,-.162+.368*front);
+        character.localToWorld(guitar.position);
+        actorTurn.setFromAxisAngle(up,character.rotation.y);
+        guitar.quaternion.copy(guitarBack).slerp(guitarFront,front).premultiply(actorTurn);
+        guitar.updateWorldMatrix(true,true);
+        if (takeGuitar) {
+            const fret = .116+.105*front+.035*front*Math.sin(time*4.2);
+            guitar.localToWorld(handTarget.set(fret,.047,.043));
+            left[2].getWorldPosition(handRest);
+            grip(left,handRest.lerp(handTarget,takeGuitar));
+            const strum = THREE.MathUtils.smoothstep(front,.56,.97);
+            if (strum) {
+                guitar.localToWorld(handTarget.set(-.09,.029+.036*Math.sin((time-.39)*Math.PI*8),.050));
+                right[2].getWorldPosition(handRest);
+                grip(right,handRest.lerp(handTarget,strum));
+            }
+        }
+        canvas.dataset.mic = micCarry > .5 ? "in-hand" : "in-stand";
+        canvas.dataset.guitar = front > .95 ? "playing" : front > .02 ? "moving" : "on-back";
     }
 
     function fire(i) {
@@ -273,38 +348,39 @@ async function startScene() {
         const dance = idleMode === "dance";
         const walking = idleMode === "walk";
         const settle = Math.min(1, age/.65);
-        const stepWeight = performing ? pose.steps : dance ? .7*settle : 0;
-        const walkWeight = walking ? settle : 0;
+        const stepWeight = dance ? .32*settle : 0;
+        const walkWeight = walking ? .45*settle : 0;
         idle.setEffectiveWeight(1-stepWeight-walkWeight);
         step.setEffectiveWeight(stepWeight);
         walk.setEffectiveWeight(walkWeight);
         idle.time = (performing ? time : age) % idle.getClip().duration;
-        // A step cycle spans four beats and stays in phase after a seek or loop.
-        step.time = performing ? (time % 2)/2 * step.getClip().duration : age*1.35 % step.getClip().duration;
+        step.time = age*1.25 % step.getClip().duration;
         walk.time = age % walk.getClip().duration;
-        mixer.update(0);
+        sampleBase();
+        if (performing || dance || walking) {
+            neck.quaternion.copy(restNeck);
+            head.quaternion.copy(restHead);
+        }
 
         const mark = chosenTarget || pointerTarget;
         const beat = age*5.5;
-        let x = (narrow.matches ? roomCenter : 1.17) + (performing ? pose.x : 0);
-        let z = .81 + (performing ? pose.z : 0);
+        const route = performing ? leadRoute : walking ? walkRoute : dance ? danceRoute : null;
+        const movementTime = performing ? time : age;
+        const home = narrow.matches ? roomCenter : singerMark;
+        if (route) route(movementTime,location);
+        else location.set(home,0,.78);
+        const {x,z} = location;
         let facing = performing ? pose.facing : -.13;
         if (walking) {
-            const phase = age*.72;
-            const width = narrow.matches ? .36 : .62;
-            x += settle*width*Math.sin(phase);
-            z += settle*.30*Math.cos(phase);
-            facing = Math.atan2(width*Math.cos(phase),-.30*Math.sin(phase));
+            facing = walkHeading(age);
         } else if (dance) {
-            x += settle*.23*Math.sin(beat*.5);
-            z += settle*.14*Math.sin(beat);
             facing += settle*.47*Math.sin(beat*.5);
-            chest?.rotateZ(settle*.19*Math.sin(beat));
-            head?.rotateZ(-settle*.13*Math.sin(beat));
+            chest.rotateZ(settle*.11*Math.sin(beat));
+            head.rotateZ(-settle*.057*Math.sin(beat));
         }
         const angle = performing ? pose.angle*.24 : 0;
         const close = performing ? pose.close : .19;
-        const distance = THREE.MathUtils.lerp(narrow.matches ? 5.6 : 6.32, narrow.matches ? 4.3 : 4.62, close);
+        const distance = THREE.MathUtils.lerp(narrow.matches ? 5.6 : 6.36, narrow.matches ? 4.64 : 4.86, close);
         const targetY = narrow.matches ? .38+.19*close : .89+.24*close;
         camera.position.set(roomCenter + distance*Math.sin(angle),targetY + .65-.23*close,
             z + distance*Math.cos(angle));
@@ -324,14 +400,22 @@ async function startScene() {
 
         const armed = !!mount && (firing || idleMode === "armed");
         if (mount) mount.visible = armed;
-        character.position.set(x,performing ? pose.bounce : 0,z);
+        stand.position.set(home+.124,0,.183);
+        dock.getWorldPosition(micPosition);
+        character.position.set(x,route ? -.030+(performing ? pose.bounce*.40 : 0) : 0,z);
         shadow.position.set(x,.012,z);
         if (performing) {
-            pelvis?.rotateZ(pose.roll*.35);
-            chest?.rotateX(pose.pitch);
-            chest?.rotateZ(pose.roll);
-            head?.rotateX(pose.nod);
-            head?.rotateZ(pose.tilt);
+            const atMic = pose.section !== "solo";
+            pelvis.rotateZ(pose.roll*.29);
+            chest.rotateX(pose.pitch*.62);
+            chest.rotateZ(pose.roll*.63);
+            if (atMic) {
+                const toMic = Math.atan2(micPosition.x-x,micPosition.z-z);
+                facing = THREE.MathUtils.lerp(facing,toMic,.48);
+                neck.rotateX(.033+pose.nod*.19);
+            }
+            head.rotateX(pose.nod*.46);
+            head.rotateZ(pose.tilt*.48);
         }
         if (mark && (armed || idleMode === "watch" || !performing && !idleMode) && !reduceMotion) {
             const target = aimAt(mark);
@@ -343,6 +427,7 @@ async function startScene() {
         }
         character.rotation.y = approachAngle(character.rotation.y,facing,Math.min(1,dt*12));
         character.updateWorldMatrix(true,true);
+        if (route) feet.update(movementTime,walking ? .79 : 1.0,route,character.rotation.y,walking ? walkHeading : undefined);
 
         if (!armed && (performing || dance) && canPoseArms) {
             for (const [i, arm] of [right,left].entries()) {
@@ -355,6 +440,9 @@ async function startScene() {
                     destination.set((i === 0 ? -1 : 1)*(.13+.13*raise),-.26+.46*raise,.13+.09*Math.cos(phase));
                 }
                 destination.applyAxisAngle(up,character.rotation.y).add(shoulder);
+                if (performing && Math.abs(destination.x-micPosition.x)<.095 && destination.z>micPosition.z-.07) {
+                    destination.x = micPosition.x+(i === 0 ? -.14 : .14);
+                }
                 grip(arm,destination);
             }
         }
@@ -374,6 +462,7 @@ async function startScene() {
             tracer.visible = shotTime > 0 && blink > .34;
             tracer.material.opacity = blink*.7;
         }
+        positionProps(time,performing,armed);
         if (!armed && tracer) tracer.visible = false;
         canvas.dataset.section = performing ? pose.section : idleMode ? `idle-${idleMode}` : "waiting";
         renderer.render(scene,camera);
