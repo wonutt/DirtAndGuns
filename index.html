@@ -64,7 +64,11 @@
             width: min(24rem, calc(100vw - 4rem)); display: grid; gap: .6rem;
             padding: 1rem; border: 1px solid #b87846; border-radius: .5rem; background: #21140e;
         }
-        #coop h2 { margin: 0; }
+        #coop h2, #coop h3 { margin: 0; }
+        #room-setup, #room-browser, #room-join-form { display: grid; gap: .6rem; }
+        #room-list { display: grid; gap: .4rem; max-height: 40vh; overflow: auto; list-style: none; padding: 0 !important; }
+        #room-list button { width: 100%; font-size: .95rem; }
+        #room-list button[aria-pressed="true"] { outline: 2px solid #fff0d4; outline-offset: -4px; }
         #coop ul { margin: 0; padding-left: 1.4rem; }
         #coop input { width: auto; }
         #coop textarea { min-height: 3rem; padding: .4rem; resize: vertical; }
@@ -91,11 +95,28 @@
     <section id="coop" hidden aria-labelledby="coop-title">
         <h2 id="coop-title">Wi-Fi co-op</h2>
         <p id="coop-status" role="status"></p>
-        <p>Exchange codes with a friend on the same network.</p>
+        <div id="room-setup" hidden>
+            <label for="room-name">Room name</label>
+            <input id="room-name" type="text" maxlength="32">
+            <label for="room-password">Password (optional)</label>
+            <input id="room-password" type="password" maxlength="64" autocomplete="new-password">
+            <button id="room-create" type="button">Open room</button>
+        </div>
+        <div id="room-browser" hidden>
+            <h3>Rooms on this Wi-Fi server</h3>
+            <ul id="room-list" aria-label="Available rooms"></ul>
+            <div id="room-join-form" hidden>
+                <label for="join-password">Room password</label>
+                <input id="join-password" type="password" maxlength="64" autocomplete="off">
+                <button id="room-join" type="button">Join room</button>
+            </div>
+        </div>
+        <p id="coop-manual-hint">Use invite codes here, or open the Wi-Fi server address on each device for the live room list.</p>
         <label id="coop-joinable"><input id="coop-open" type="checkbox" checked> Allow new players</label>
         <ul id="coop-players" aria-label="Players in this room"></ul>
         <button id="coop-invite" type="button">Make invite</button>
         <textarea id="coop-code" aria-label="Code to send" readonly hidden></textarea>
+        <button id="coop-copy" type="button" hidden>Copy code</button>
         <textarea id="coop-incoming" aria-label="Code received" placeholder="Paste the code you received"></textarea>
         <div class="modes">
             <button id="coop-connect" type="button">Connect</button>
@@ -140,6 +161,7 @@
         }
         window.addEventListener("pageshow", updateMenu);
     </script>
+    <script src="lan-client.js"></script>
     <script src="coop.js"></script>
 </body>
 </html>

@@ -18,12 +18,25 @@
     let pending = null;
     let screen = null;
     let busy = false;
+    const lan = new LanRooms({
+        role: () => role, open: () => gate.checked, busy: () => busy, entered: () => !!screen,
+        connected: () => [...connections.keys()], makePeer, wire, gathering, update, work
+    });
 
     function update() {
         for (const id of ["play", "switch-host", "switch-join"]) {
             document.getElementById(id).disabled = busy || !!role;
         }
-        invite.hidden = role !== "host";
+        const directory = lan.available;
+        invite.hidden = directory || role !== "host";
+        document.getElementById("coop-manual-hint").hidden = directory;
+        document.getElementById("room-setup").hidden = !directory || role !== "host" || !!lan.room;
+        document.getElementById("room-browser").hidden = !directory || role !== "guest" || !!lan.guest || !!screen;
+        document.getElementById("room-create").disabled = busy;
+        document.getElementById("room-join").disabled = busy;
+        document.getElementById("coop-copy").hidden = directory || !code.value;
+        incoming.hidden = directory;
+        connect.hidden = directory;
         document.getElementById("coop-joinable").hidden = role !== "host";
         gate.disabled = busy;
         invite.disabled = !gate.checked || busy || !!pending || connections.size >= 3;
@@ -35,9 +48,16 @@
         }));
         connect.disabled = busy || (role === "host" ? !pending : !!pending);
         connect.textContent = role === "host" ? "Accept reply" : "Generate reply";
-        start.hidden = role !== "host" || !!screen;
+        start.hidden = role !== "host" || !!screen || (directory && !lan.room);
         document.getElementById("coop-back").textContent = screen ? "Close panel" : "Back";
         code.hidden = !code.value;
+        if (directory) {
+            status.textContent = lan.error || (busy ? "Preparing connection…" : role === "host"
+                ? (lan.room ? `${connections.size + 1}/4 players. ${gate.checked ? "Room is open." : "New joins are closed."}`
+                    : "Name your room and choose whether it needs a password.")
+                : (lan.guest ? "Connecting to the host…" : (lan.rooms.length ? "Choose a room." : "No rooms are open yet.")));
+            return;
+        }
         status.textContent = busy ? "Preparing connection…" : role === "host"
             ? (pending ? "Send the invite code, then paste your friend's reply." :
                 `${connections.size + 1}/4 players. ${gate.checked ? "Make an invite for each friend." : "New joins are closed."}`)
@@ -86,7 +106,7 @@
     function wire(connection, channel) {
         connection.channel = channel;
         channel.onopen = () => {
-            pending = null;
+            if (pending === connection) pending = null;
             connections.set(connection.id, connection);
             inbox.push([connection.id, "open", ""]);
             code.value = "";
@@ -99,6 +119,7 @@
             inbox.push([connection.id, "close", ""]);
             connection.pc.close();
             update();
+            if (lan.available && role === "host") void lan.poll();
             if (role === "guest") status.textContent = "The host disconnected.";
         };
         channel.onmessage = ({data}) => {
@@ -162,6 +183,7 @@
     async function work(action) {
         if (busy) return;
         busy = true;
+        lan.error = "";
         update();
         let error;
         try { await action(); }
@@ -169,7 +191,10 @@
         finally {
             busy = false;
             update();
-            if (error) status.textContent = "Couldn't use that code. " + error.message;
+            if (error) {
+                if (lan.available) lan.error = error.message;
+                status.textContent = lan.available ? error.message : "Couldn't use that code. " + error.message;
+            }
         }
     }
 
@@ -215,15 +240,33 @@
         }
     }));
 
-    form.addEventListener("coop-mode", (event) => {
+    document.getElementById("coop-copy").addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(code.value);
+            status.textContent = "Code copied.";
+        } catch {
+            code.focus();
+            code.select();
+            status.textContent = "The code is selected. Copy it to share.";
+        }
+    });
+    form.addEventListener("coop-mode", async (event) => {
         const next = event.detail;
         if (next !== "host" && next !== "guest" || !window.dgProfile.read()) return;
         role = next;
         code.value = "";
         incoming.value = "";
         lobby.hidden = false;
+        busy = true;
         update();
-        (next === "host" ? invite : incoming).focus();
+        await lan.start();
+        busy = false;
+        update();
+        if (lan.available) {
+            if (next === "host") document.getElementById("room-name").focus();
+        } else {
+            (next === "host" ? invite : incoming).focus();
+        }
     });
     start.addEventListener("click", launch);
     gate.addEventListener("change", () => {
@@ -233,6 +276,7 @@
             code.value = "";
         }
         update();
+        if (lan.available) void lan.poll();
     });
     document.getElementById("coop-back").addEventListener("click", () => {
         if (pending) {
