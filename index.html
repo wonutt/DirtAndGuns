@@ -344,5 +344,15 @@
     <script src="lan-client.js?v=4"></script>
     <script src="coop.js?v=6"></script>
     <script type="module" src="menu-scene.js?v=13" onerror="window.menuRoomFallback()"></script>
+    <script>
+        (() => {
+            if (window.top !== window || !location.hostname.endsWith(".vercel.app")) return;
+            window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+            const analytics = document.createElement("script");
+            analytics.src = "/_vercel/insights/script.js";
+            analytics.async = true;
+            document.head.append(analytics);
+        })();
+    </script>
 </body>
 </html>
