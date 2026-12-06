@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#19100b">
     <title>Dirt&amp;Guns</title>
     <link rel="icon" href="favicon.png">
+    <script src="player-profile.js"></script>
     <style>
         :root { color-scheme: dark; font-family: system-ui, sans-serif; }
         body {
@@ -25,7 +26,20 @@
             font: 900 clamp(3rem, 12vw, 7rem)/1 Georgia, serif;
             text-shadow: 0 .05em #5c2c14, 0 .09em .18em #090403;
         }
-        a {
+        form { display: grid; justify-items: center; gap: .8rem; }
+        label { font-weight: 650; }
+        input {
+            box-sizing: border-box;
+            width: min(16rem, 70vw);
+            padding: .6rem .8rem;
+            border: 1px solid #b87846;
+            border-radius: .35rem;
+            color: #ffedcb;
+            background: #211009;
+            font: inherit;
+            text-align: center;
+        }
+        button {
             min-width: 9rem;
             padding: .8rem 1.25rem;
             border: 2px solid #f3c777;
@@ -34,22 +48,49 @@
             background: #ebad50;
             font-size: 1.15rem;
             font-weight: 750;
-            text-decoration: none;
+            font-family: inherit;
+            cursor: pointer;
         }
-        a:hover { background: #ffd488; }
-        a:focus-visible { outline: 3px solid white; outline-offset: 5px; }
+        button:hover { background: #ffd488; }
+        button:focus-visible, input:focus-visible { outline: 3px solid white; outline-offset: 5px; }
         p { margin: 0; color: #e4cbad; }
     </style>
 </head>
 <body>
     <main>
         <h1>Dirt&amp;Guns</h1>
-        <a id="play" href="play.html">Play</a>
+        <form id="profile">
+            <label for="player-name">Player name</label>
+            <input id="player-name" type="text" maxlength="20" autocomplete="nickname" required>
+            <button id="play" type="submit">Play</button>
+            <p id="profile-error" role="alert" hidden></p>
+        </form>
         <p>WASD to move. Mouse to look. Click to dig.</p>
     </main>
     <script>
         const play = document.getElementById("play");
+        const form = document.getElementById("profile");
+        const nameInput = document.getElementById("player-name");
+        const error = document.getElementById("profile-error");
+
+        form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            if (!window.dgProfile.normalize(nameInput.value)) {
+                error.textContent = "Enter a player name.";
+            } else if (!window.dgProfile.save(nameInput.value)) {
+                error.textContent = "Your browser couldn't save the profile. Enable site storage to play.";
+            } else {
+                window.location.assign("play.html");
+                return;
+            }
+            error.hidden = false;
+            nameInput.focus();
+        });
+        nameInput.addEventListener("input", () => { error.hidden = true; });
+
         function updateMenu() {
+            nameInput.value = window.dgProfile.read()?.name || "";
+            error.hidden = true;
             try {
                 const saves = JSON.parse(localStorage.getItem("dirtguns.web.save.v1") || "{}");
                 play.textContent = saves?.["checkpoint.json"] ? "Continue" : "Play";
