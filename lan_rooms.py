@@ -20,6 +20,8 @@ FILES = {
     "/": "index.html", "/index.html": "index.html", "/play.html": "play.html",
     "/coop.js": "coop.js", "/lan-client.js": "lan-client.js", "/player-profile.js": "player-profile.js",
     "/favicon.png": "favicon.png", "/game.tar.gz": "game.tar.gz",
+    "/menu-scene.js": "menu-scene.js", "/menu-room.glb": "menu-room.glb",
+    "/menu-tommy.glb": "menu-tommy.glb", "/menu-shot.ogg": "menu-shot.ogg",
 }
 ROOM_LIFETIME = 90
 JOIN_LIFETIME = 45

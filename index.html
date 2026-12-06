@@ -20,7 +20,23 @@
             color: #ffedcb;
             background: radial-gradient(ellipse at 50% 35%, #52301b, #19100b 65%);
         }
-        main { display: grid; justify-items: center; text-align: center; gap: 1.5rem; }
+        #menu-room { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        body.has-menu-room::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(90deg, #130b08ee, #1b100bd9 23%, #170d09a0 39%, #170c0710 67%);
+            z-index: 1;
+        }
+        main { position: relative; z-index: 2; display: grid; justify-items: center; text-align: center; gap: 1.5rem; }
+        body.has-menu-room main { justify-self: start; margin-left: clamp(0rem, 5vw, 6rem); }
+        body.has-menu-room h1 { font-size: clamp(3rem, 7.4vw, 6rem); }
+        body:has(iframe)::before, body:has(iframe) #menu-room { display: none; }
+        @media (max-width: 700px) {
+            body.has-menu-room main { justify-self: center; align-self: end; margin: 0 0 1rem; gap: .7rem; }
+            body.has-menu-room::before { background: linear-gradient(0deg, #170d09fa, #170d09d8 32%, #170d090a 72%); }
+        }
         h1 {
             margin: 0;
             font: 900 clamp(3rem, 12vw, 7rem)/1 Georgia, serif;
@@ -52,13 +68,17 @@
             cursor: pointer;
         }
         button:hover { background: #ffd488; }
+        button.shot { animation: menu-shot .14s ease-out; }
+        @keyframes menu-shot {
+            35% { background: #fff1bb; box-shadow: 0 0 18px #ff9b45; transform: translateY(2px); }
+        }
         button:focus-visible, input:focus-visible { outline: 3px solid white; outline-offset: 5px; }
         p { margin: 0; color: #e4cbad; }
         [hidden] { display: none !important; }
         .modes { display: flex; flex-wrap: wrap; justify-content: center; gap: .55rem; }
         .modes button { min-width: auto; font-size: .95rem; }
         button:disabled { opacity: .55; cursor: initial; }
-        iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+        iframe { position: fixed; z-index: 2; inset: 0; width: 100%; height: 100%; border: 0; }
         #coop {
             position: fixed; inset: auto 1rem 1rem auto; z-index: 4;
             width: min(24rem, calc(100vw - 4rem)); display: grid; gap: .6rem;
@@ -77,6 +97,7 @@
     </style>
 </head>
 <body>
+    <canvas id="menu-room" aria-hidden="true"></canvas>
     <main id="menu">
         <h1>Dirt&amp;Guns</h1>
         <form id="profile">
@@ -137,11 +158,15 @@
             } else if (!window.dgProfile.save(nameInput.value)) {
                 error.textContent = "Your browser couldn't save the profile. Enable site storage to play.";
             } else {
-                if (event.submitter?.value === "host" || event.submitter?.value === "guest") {
-                    form.dispatchEvent(new CustomEvent("coop-mode", {detail: event.submitter.value}));
-                } else {
-                    window.location.assign("play.html");
-                }
+                const button = event.submitter;
+                const proceed = () => {
+                    if (button?.value === "host" || button?.value === "guest") {
+                        form.dispatchEvent(new CustomEvent("coop-mode", {detail: button.value}));
+                    } else {
+                        window.location.assign("play.html");
+                    }
+                };
+                if (!window.dgMenu?.select(button, proceed)) proceed();
                 return;
             }
             error.hidden = false;
@@ -163,5 +188,14 @@
     </script>
     <script src="lan-client.js"></script>
     <script src="coop.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module" src="menu-scene.js"></script>
 </body>
 </html>
