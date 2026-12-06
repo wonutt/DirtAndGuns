@@ -109,7 +109,7 @@
 </head>
 <body>
     <canvas id="menu-room" aria-hidden="true"></canvas>
-    <audio id="menu-music" src="menu-opheleia.mp3?v=2" loop preload="auto"></audio>
+    <audio id="menu-music" src="menu-opheleia.mp3?v=2" preload="auto"></audio>
     <main id="menu">
         <h1>Dirt&amp;Guns</h1>
         <form id="profile">
@@ -194,6 +194,11 @@
         }
 
         menuMusic.volume = musicLevel;
+        menuMusic.addEventListener("ended", () => {
+            if (mineReady) return;
+            menuMusic.currentTime = 0;
+            updateMenuMusic();
+        });
         menuRoom.addEventListener("menuready", updateMenuMusic);
         window.menuRoomFallback = () => {
             menuRoom.dataset.ready = "fallback";
@@ -292,6 +297,6 @@
         }
     }
     </script>
-    <script type="module" src="menu-scene.js?v=2" onerror="window.menuRoomFallback()"></script>
+    <script type="module" src="menu-scene.js?v=3" onerror="window.menuRoomFallback()"></script>
 </body>
 </html>

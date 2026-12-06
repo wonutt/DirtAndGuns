@@ -10,6 +10,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const narrow = matchMedia("(max-width: 700px)");
 const up = new THREE.Vector3(0, 1, 0);
 const roomCenter = .116;
+const idleModes = ["watch", "walk", "dance", "armed"];
 const aimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -3.05);
 const ray = new THREE.Raycaster();
 
@@ -95,7 +96,9 @@ async function startScene() {
     const action = name => mixer.clipAction(THREE.AnimationClip.findByName(room.animations, name));
     const idle = action("Standing Idle").play();
     const step = action("Slow Walk").play();
+    const walk = action("Walk").play();
     step.setEffectiveWeight(0);
+    walk.setEffectiveWeight(0);
     const pose = {arms: [[0,0,0],[0,0,0]]};
     const tint = new THREE.Color();
 
@@ -248,6 +251,13 @@ async function startScene() {
 
     let age = 0;
     let previous = 0;
+    let idleMode = null;
+    music.addEventListener("ended", () => {
+        if (reduceMotion) return;
+        const choices = idleModes.filter(mode => mode !== idleMode && (mode !== "armed" || mount));
+        idleMode = choices[Math.floor(Math.random()*choices.length)];
+        age = 0;
+    });
     function draw(now) {
         requestAnimationFrame(draw);
         if (menu.hidden || document.hidden || !canvas.clientWidth) {
@@ -257,19 +267,41 @@ async function startScene() {
         const dt = previous ? Math.min(.05, (now-previous)/1000) : .016;
         previous = now;
         age += dt;
-        const performing = !reduceMotion && !music.paused;
+        const performing = !idleMode && !reduceMotion && !music.paused;
         const time = music.currentTime;
-        samplePerformance(time, pose);
-        idle.setEffectiveWeight(1-(performing ? pose.steps : 0));
-        step.setEffectiveWeight(performing ? pose.steps : 0);
+        if (performing) samplePerformance(time, pose);
+        const dance = idleMode === "dance";
+        const walking = idleMode === "walk";
+        const settle = Math.min(1, age/.65);
+        const stepWeight = performing ? pose.steps : dance ? .7*settle : 0;
+        const walkWeight = walking ? settle : 0;
+        idle.setEffectiveWeight(1-stepWeight-walkWeight);
+        step.setEffectiveWeight(stepWeight);
+        walk.setEffectiveWeight(walkWeight);
         idle.time = (performing ? time : age) % idle.getClip().duration;
         // A step cycle spans four beats and stays in phase after a seek or loop.
-        step.time = (time % 2)/2 * step.getClip().duration;
+        step.time = performing ? (time % 2)/2 * step.getClip().duration : age*1.35 % step.getClip().duration;
+        walk.time = age % walk.getClip().duration;
         mixer.update(0);
 
         const mark = chosenTarget || pointerTarget;
-        const x = (narrow.matches ? roomCenter : 1.17) + (performing ? pose.x : 0);
-        const z = .81 + (performing ? pose.z : 0);
+        const beat = age*5.5;
+        let x = (narrow.matches ? roomCenter : 1.17) + (performing ? pose.x : 0);
+        let z = .81 + (performing ? pose.z : 0);
+        let facing = performing ? pose.facing : -.13;
+        if (walking) {
+            const phase = age*.72;
+            const width = narrow.matches ? .36 : .62;
+            x += settle*width*Math.sin(phase);
+            z += settle*.30*Math.cos(phase);
+            facing = Math.atan2(width*Math.cos(phase),-.30*Math.sin(phase));
+        } else if (dance) {
+            x += settle*.23*Math.sin(beat*.5);
+            z += settle*.14*Math.sin(beat);
+            facing += settle*.47*Math.sin(beat*.5);
+            chest?.rotateZ(settle*.19*Math.sin(beat));
+            head?.rotateZ(-settle*.13*Math.sin(beat));
+        }
         const angle = performing ? pose.angle*.24 : 0;
         const close = performing ? pose.close : .19;
         const distance = THREE.MathUtils.lerp(narrow.matches ? 5.6 : 6.32, narrow.matches ? 4.3 : 4.62, close);
@@ -286,12 +318,11 @@ async function startScene() {
         rim.color.copy(key.color);
         rim.intensity = performing && pose.section === "solo" ? 23 : 11;
         face.singing.value = performing ? pose.mouth : 0;
-        face.vowel.value = pose.vowel;
+        face.vowel.value = performing ? pose.vowel : 1;
         face.blink.value = performing ? pose.blink : 0;
         face.wink.value = performing ? pose.wink : 0;
 
-        let facing = performing ? pose.facing : -.13;
-        const armed = !!mount && (firing || (performing && pose.section === "warning" && !!mark));
+        const armed = !!mount && (firing || idleMode === "armed");
         if (mount) mount.visible = armed;
         character.position.set(x,performing ? pose.bounce : 0,z);
         shadow.position.set(x,.012,z);
@@ -302,7 +333,7 @@ async function startScene() {
             head?.rotateX(pose.nod);
             head?.rotateZ(pose.tilt);
         }
-        if (mark && (armed || !performing) && !reduceMotion) {
+        if (mark && (armed || idleMode === "watch" || !performing && !idleMode) && !reduceMotion) {
             const target = aimAt(mark);
             if (target) {
                 const bearing = Math.atan2(target.x-x,target.z-z);
@@ -313,10 +344,17 @@ async function startScene() {
         character.rotation.y = approachAngle(character.rotation.y,facing,Math.min(1,dt*12));
         character.updateWorldMatrix(true,true);
 
-        if (!armed && performing && canPoseArms) {
+        if (!armed && (performing || dance) && canPoseArms) {
             for (const [i, arm] of [right,left].entries()) {
-                shoulder.copy(arm[0].getWorldPosition(shoulder));
-                destination.fromArray(pose.arms[i]).applyAxisAngle(up,character.rotation.y).add(shoulder);
+                arm[0].getWorldPosition(shoulder);
+                if (performing) {
+                    destination.fromArray(pose.arms[i]);
+                } else {
+                    const phase = beat+i*Math.PI;
+                    const raise = (.5+.5*Math.sin(phase))*settle;
+                    destination.set((i === 0 ? -1 : 1)*(.13+.13*raise),-.26+.46*raise,.13+.09*Math.cos(phase));
+                }
+                destination.applyAxisAngle(up,character.rotation.y).add(shoulder);
                 grip(arm,destination);
             }
         }
@@ -337,7 +375,7 @@ async function startScene() {
             tracer.material.opacity = blink*.7;
         }
         if (!armed && tracer) tracer.visible = false;
-        canvas.dataset.section = performing ? pose.section : "waiting";
+        canvas.dataset.section = performing ? pose.section : idleMode ? `idle-${idleMode}` : "waiting";
         renderer.render(scene,camera);
         if (!canvas.dataset.ready) {
             document.body.classList.add("has-menu-room");
